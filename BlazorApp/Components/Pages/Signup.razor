@@ -1,5 +1,5 @@
 ﻿@page "/signup"
-@inject IDbContextFactory<BlazorApp.Data.BlazorAppContext> DbFactory
+@inject IUserAccountService UserAccountService
 @inject NavigationManager NavigationManager
 
 <PageTitle>Signup</PageTitle>
@@ -19,16 +19,21 @@
         tl;dr: The easy solution is just adding the styles in a <style> tag here, add a ::deep before the class, or write into app.css (not recommended tbh)
     -->
 
-    <EditForm method="post" class="signup-form" Model="UserAccount" OnValidSubmit="AddUserAccount" FormName="create" id="create" Enhance>
+    <EditForm method="post" class="signup-form" Model="SignupForm" OnValidSubmit="AddUserAccount" FormName="create" id="create" Enhance>
         <fieldset class="input-field">
-            <InputText class="input-box form-control" type="email" id="email" placeholder="Enter your email" @bind-Value="UserAccount.Email" required />
-            <InputText class="input-box form-control" type="password" id="password" placeholder="Enter a password" @bind-Value="UserAccount.PasswordHash" required />
-            <InputText class="input-box form-control" type="password" id="passwordretry" placeholder="Re-enter password" @bind-Value="UserAccount.PasswordHash" required />
+            <InputText class="input-box form-control" type="email" id="email" placeholder="Enter your email" @bind-Value="SignupForm.Email" required />
+            <InputText class="input-box form-control" type="password" id="password" placeholder="Enter a password" @bind-Value="SignupForm.Password" required />
+            <InputText class="input-box form-control" type="password" id="passwordretry" placeholder="Re-enter password" @bind-Value="SignupForm.Password" required />
             <!--TO-DO: Add a little eye button to reveal password [Optional idk lol]-->
-            <InputText class="input-box form-control" type="text" id="fname" placeholder="First name" @bind-Value="UserAccount.FirstName" required />
-            <InputText class="input-box form-control" type="text" id="lname" placeholder="Last name" @bind-Value="UserAccount.LastName" required />
+            <InputText class="input-box form-control" type="text" id="fname" placeholder="First name" @bind-Value="SignupForm.FirstName" required />
+            <InputText class="input-box form-control" type="text" id="lname" placeholder="Last name" @bind-Value="SignupForm.LastName" required />
         </fieldset>
     </EditForm>
+
+    @if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <p class="text-danger" style="text-align: center;">@errorMessage</p>
+    }
 
     <div class="button-container">
         <button class="btn btn-primary signup-button" type="submit" form="create">Signup!</button>
@@ -42,36 +47,22 @@
 
 @code {
     [SupplyParameterFromForm]
-    private UserAccount UserAccount { get; set; } = new();
+    private SignupRequest SignupForm { get; set; } = default!;
 
-    // Requires Microsoft.AspNetCore.Identity
-    // This apparently handles salting for us already? I don't understand, but I welcome it.
-    private readonly PasswordHasher<UserAccount> _passwordHasher = new();
+    private string? errorMessage;
+
+    protected override void OnInitialized() => SignupForm ??= new();
 
     private async Task AddUserAccount()
     {
-        // Access the DB context
-        using var context = DbFactory.CreateDbContext();
-
-        // Check if email is already in use
-        var tempAccount = context.UserAccount.Where(x => x.Email == UserAccount.Email).FirstOrDefault();
-        if (tempAccount == null) // If it doesn't exists, we can make the new UserAccount
+        // The service validates the input, rejects duplicate emails, hashes the password and saves the account.
+        var result = await UserAccountService.RegisterAsync(SignupForm);
+        if (!result.Succeeded)
         {
-            // Hash the password
-            UserAccount.PasswordHash = _passwordHasher.HashPassword(UserAccount, UserAccount.PasswordHash);
-            // Set the date
-            UserAccount.CreationDate = DateTime.Now;
-            // Create the entity
-            context.UserAccount.Add(UserAccount);
-            await context.SaveChangesAsync();
-
-            // Move the user somewhere else
-            NavigationManager.NavigateTo("/login");
-            return;
-        } else
-        {
-            // TO-DO: Handle errors
+            errorMessage = result.Error;
             return;
         }
+
+        NavigationManager.NavigateTo("/login");
     }
 }

@@ -1,5 +1,5 @@
 ﻿@page "/login"
-@inject IDbContextFactory<BlazorApp.Data.BlazorAppContext> DbFactory
+@inject IUserAccountService UserAccountService
 @inject NavigationManager NavigationManager
 
 <PageTitle>Login</PageTitle>
@@ -17,6 +17,11 @@
             <InputText class="input-box form-control" type="password" id="password" placeholder="Enter a password" @bind-Value="LoginViewModel.Password" required />
         </fieldset>
     </EditForm>
+
+    @if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <p class="text-danger">@errorMessage</p>
+    }
 
     <div class="button-container">
         <button class="btn btn-primary login-button" type="submit" form="login">Login!</button>
@@ -37,8 +42,6 @@
     [SupplyParameterFromForm]
     public LoginViewModel LoginViewModel { get; set; } = new();
 
-    // Will temporarily store the hash of the LoginViewModel's password before verifying later
-    private readonly PasswordHasher<UserAccount> _passwordHasher = new();
     private string? errorMessage = string.Empty;
 
     [CascadingParameter]
@@ -46,11 +49,9 @@
 
     private async Task AuthenticateUser()
     {
-        using var context = DbFactory.CreateDbContext();
-        // FIND the account with the provided email.
-        var userAccount = context.UserAccount.Where(x => x.Email == LoginViewModel.Email).FirstOrDefault();
-        // Does the account not exist, or does the hash not exist?
-        if (userAccount == null || (_passwordHasher.VerifyHashedPassword(userAccount, userAccount.PasswordHash, LoginViewModel.Password)) == PasswordVerificationResult.Failed)
+        // The service checks the email and password hash; it returns null for either kind of failure.
+        var userAccount = await UserAccountService.ValidateCredentialsAsync(LoginViewModel.Email ?? "", LoginViewModel.Password ?? "");
+        if (userAccount == null)
         {
             errorMessage = "Invalid email or password";
             return;
@@ -60,7 +61,7 @@
         // Give the cookies some claims which will help us later when identifying the user
         var claims = new List<Claim>
         {
-            new Claim(ClaimTypes.Name, LoginViewModel.Email),
+            new Claim(ClaimTypes.Name, userAccount.Email),
             new Claim(ClaimTypes.Role, userAccount.FirstName),
             // We can use this NameIdentifier claim to get the user's ID later in the application. 
             new Claim(ClaimTypes.NameIdentifier, userAccount.UserAccountId.ToString()) // Had to convert to string. Not sure how else to store it.

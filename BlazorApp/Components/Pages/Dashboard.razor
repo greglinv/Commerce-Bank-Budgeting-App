@@ -1,9 +1,7 @@
 ﻿@page "/dashboard"
-@using BlazorApp.Models
-@using BlazorApp.Data
-@using Microsoft.EntityFrameworkCore
 @rendermode InteractiveServer
-@inject IDbContextFactory<BlazorApp.Data.BlazorAppContext> DbFactory
+@inject IBankAccountService BankAccountService
+@inject ITransactionService TransactionService
 @inject AuthenticationStateProvider AuthenticationStateProvider
 
 <PageTitle>Dashboard</PageTitle>
@@ -108,10 +106,11 @@
 </div>
 
 @code {
-    private List<BankAccount> BankAccounts { get; set; } = new();
-    private BankAccount? SelectedAccount { get; set; }
-    private List<Transaction> AllTransactions { get; set; } = new();
-    private List<Transaction> Transactions { get; set; } = new();
+    private int? userId;
+    private List<BankAccountDto> BankAccounts { get; set; } = new();
+    private BankAccountDto? SelectedAccount { get; set; }
+    private IReadOnlyList<TransactionDto> AllTransactions { get; set; } = [];
+    private IReadOnlyList<TransactionDto> Transactions { get; set; } = [];
 
     private const int TransactionsPerPage = 5;
     int currentPageNumber = 1;
@@ -129,44 +128,35 @@
 
     private async Task AddTransactionAsync()
     {
-        if (SelectedAccount == null || isSaving) return;
-
-        var merchant = NewTransactionMerchant?.Trim();
-        if (string.IsNullOrEmpty(merchant)) { transactionFormMessage = "Enter a merchant."; return; }
-        if (merchant.Length > 100) { transactionFormMessage = "Merchant must be 100 characters or fewer."; return; }
-        if (NewTransactionAmount is not > 0) { transactionFormMessage = "Enter an amount greater than 0."; return; }
-        if (NewTransactionDate.Date > DateTime.Today) { transactionFormMessage = "The date can't be in the future."; return; }
+        if (userId == null || SelectedAccount == null || isSaving) return;
 
         isSaving = true;
+        ServiceResult<BankAccountDto> result;
         try
         {
-            using var context = DbFactory.CreateDbContext();
-            var amount = Math.Round(NewTransactionAmount.Value, 2);
-
-            // Spending comes out of the account balance (saved together with the transaction).
-            var account = await context.BankAccount.FindAsync(SelectedAccount.BankAccountId);
-            if (account == null) { transactionFormMessage = "That account no longer exists."; return; }
-            account.AccountBalance -= amount;
-
-            // SaveChangesAsync also adds the amount to any goal on this account whose date range covers it.
-            context.Transaction.Add(new Transaction
+            // The service validates the input, saves the transaction, lowers the balance and updates matching goals.
+            result = await TransactionService.AddAsync(userId.Value, SelectedAccount.BankAccountId, new CreateTransactionRequest
             {
-                AccountId = SelectedAccount.BankAccountId,
-                Merchant = merchant,
-                TransactionAmount = amount,
-                TransactionDate = NewTransactionDate.Date
+                TransactionDate = NewTransactionDate,
+                Merchant = NewTransactionMerchant,
+                Amount = NewTransactionAmount
             });
-            await context.SaveChangesAsync();
-
-            // Keep the account dropdown's "Balance:" text in sync.
-            SelectedAccount.AccountBalance = account.AccountBalance;
         }
         finally
         {
             isSaving = false;
         }
 
-        transactionFormMessage = $"Added ${NewTransactionAmount:0.00} at {merchant}.";
+        if (!result.Succeeded)
+        {
+            transactionFormMessage = result.Error;
+            return;
+        }
+
+        // Keep the account dropdown's "Balance:" text in sync.
+        ReplaceAccount(result.Value!);
+
+        transactionFormMessage = $"Added ${Math.Round(NewTransactionAmount!.Value, 2):0.00} at {NewTransactionMerchant!.Trim()}.";
         NewTransactionMerchant = null;
         NewTransactionAmount = null;
         NewTransactionDate = DateTime.Today;
@@ -174,167 +164,126 @@
         await RefreshTransactionsAndChartAsync();
     }
 
-    // Typical monthly spending used to generate demo data: merchant, min amount, max amount, times per month.
-    private static readonly (string Merchant, decimal Min, decimal Max, int PerMonth)[] SampleSpending =
-    {
-        ("Grocery Store", 35m, 140m, 4),
-        ("Gas Station", 30m, 60m, 2),
-        ("Restaurant", 15m, 70m, 3),
-        ("Coffee Shop", 4m, 9m, 3),
-        ("Electric Utility", 80m, 140m, 1),
-        ("Streaming Service", 15.99m, 15.99m, 1),
-        ("Online Retailer", 20m, 120m, 1),
-    };
-
     private async Task LoadSampleTransactionsAsync()
     {
-        if (SelectedAccount == null || isSaving) return;
+        if (userId == null || SelectedAccount == null || isSaving) return;
 
         isSaving = true;
+        ServiceResult<int> result;
         try
         {
-            using var context = DbFactory.CreateDbContext();
-            // Sample data is past history that the current balance already reflects, so the balance is not changed.
-            // Only fill empty accounts, so a double click can't duplicate the data.
-            if (await context.Transaction.AnyAsync(t => t.AccountId == SelectedAccount.BankAccountId)) return;
-
-            var random = new Random(SelectedAccount.BankAccountId);
-            var today = DateTime.Today;
-            var thisMonth = new DateTime(today.Year, today.Month, 1);
-
-            // The last six months, up to today.
-            for (var monthsBack = 5; monthsBack >= 0; monthsBack--)
-            {
-                var monthStart = thisMonth.AddMonths(-monthsBack);
-                var daysAvailable = monthsBack == 0 ? today.Day : DateTime.DaysInMonth(monthStart.Year, monthStart.Month);
-
-                foreach (var (merchant, min, max, perMonth) in SampleSpending)
-                {
-                    for (var i = 0; i < perMonth; i++)
-                    {
-                        context.Transaction.Add(new Transaction
-                        {
-                            AccountId = SelectedAccount.BankAccountId,
-                            Merchant = merchant,
-                            TransactionAmount = Math.Round(min + (decimal)random.NextDouble() * (max - min), 2),
-                            TransactionDate = monthStart.AddDays(random.Next(daysAvailable))
-                        });
-                    }
-                }
-            }
-            await context.SaveChangesAsync();
+            result = await TransactionService.LoadSampleDataAsync(userId.Value, SelectedAccount.BankAccountId);
         }
         finally
         {
             isSaving = false;
         }
 
-        transactionFormMessage = "Loaded six months of sample transaction history. Your current balance is unchanged.";
+        if (!result.Succeeded)
+        {
+            transactionFormMessage = result.Error;
+            return;
+        }
+
+        if (result.Value > 0)
+        {
+            transactionFormMessage = "Loaded six months of sample transaction history. Your current balance is unchanged.";
+        }
         currentPageNumber = 1;
         await RefreshTransactionsAndChartAsync();
+    }
+
+    private void ReplaceAccount(BankAccountDto updated)
+    {
+        var index = BankAccounts.FindIndex(a => a.BankAccountId == updated.BankAccountId);
+        if (index >= 0) BankAccounts[index] = updated;
+        SelectedAccount = updated;
     }
 
     private async Task RefreshTransactionsAndChartAsync()
     {
         await LoadTransactionsForSelectedAccount();
-        chartData = new ChartData { Labels = GetDefaultDataLabels(12), Datasets = GetDefaultDataSets(1) };
-        await barChart.UpdateAsync(chartData, barChartOptions);
+        await UpdateChartAsync();
     }
 
     private async Task OnPageChangedAsync(int newPageNumber)
     {
-        await Task.Run(() => { currentPageNumber = newPageNumber; 
-        });
-        await LoadTransactionsForSelectedAccount();
+        currentPageNumber = newPageNumber;
+        await LoadTransactionPageAsync();
     }
-
 
     protected override async Task OnInitializedAsync()
     {
+        barChartOptions = new BarChartOptions { Responsive = true, Interaction = new Interaction { Mode = InteractionMode.Index } };
+
         var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
-        var user = authState.User;
-
-        if (user.Identity?.IsAuthenticated == true)
+        userId = authState.User.GetUserId();
+        if (userId != null)
         {
-            var userEmail = user.FindFirst(ClaimTypes.Name)?.Value;
-            if (!string.IsNullOrEmpty(userEmail))
-            {
-                await LoadBankAccountsForUser(userEmail);
-            }
+            BankAccounts = (await BankAccountService.GetAccountsAsync(userId.Value)).ToList();
+            SelectedAccount = BankAccounts.FirstOrDefault();
+            await LoadTransactionsForSelectedAccount();
         }
-
-        /* BAR GRAPH */
-        chartData = new ChartData { Labels = GetDefaultDataLabels(12), Datasets = GetDefaultDataSets(1) };
-        barChartOptions = new BarChartOptions { Responsive = true, Interaction = new Interaction { Mode = InteractionMode.Index } };    
+        dataLoaded = true;
     }
+
+    // The chart is created once, on the first render after the data has loaded.
+    // (Previously the transactions were re-queried after every render, and that query itself caused another
+    // render, so an open Dashboard ran database queries continuously.)
+    private bool dataLoaded;
+    private bool chartInitialized;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        /* BAR GRAPH */
-        await LoadTransactionsForSelectedAccount(); // Why does the transactions keep getting set to null. And why do I need to keep refreshing it
-        if (firstRender)
+        if (dataLoaded && !chartInitialized)
         {
-            chartData = new ChartData { Labels = GetDefaultDataLabels(12), Datasets = GetDefaultDataSets(1) };
-            barChartOptions = new BarChartOptions { Responsive = true, Interaction = new Interaction { Mode = InteractionMode.Index } };
-            await barChart.InitializeAsync(chartData, barChartOptions);
+            chartInitialized = true;
+            await barChart.InitializeAsync(BuildChartData(), barChartOptions);
         }
         await base.OnAfterRenderAsync(firstRender);
     }
 
-
-    private async Task LoadBankAccountsForUser(string email)
+    private async Task UpdateChartAsync()
     {
-        using var context = DbFactory.CreateDbContext();
-        var userAccount = await context.UserAccount.FirstOrDefaultAsync(u => u.Email == email);
-
-        if (userAccount != null)
-        {
-            BankAccounts = await context.BankAccount
-                .Where(account => account.UserAccountId == userAccount.UserAccountId)
-                .ToListAsync();
-
-            if (BankAccounts.Any())
-            {
-                SelectedAccount = BankAccounts.First();
-                await LoadTransactionsForSelectedAccount();
-            }
-        }
+        if (!chartInitialized) return;
+        chartData = BuildChartData();
+        await barChart.UpdateAsync(chartData, barChartOptions);
     }
+
+    private ChartData BuildChartData() =>
+        chartData = new ChartData { Labels = GetDefaultDataLabels(12), Datasets = GetDefaultDataSets(1) };
 
     private async Task LoadTransactionsForSelectedAccount()
     {
-        if (SelectedAccount != null)
+        if (userId == null || SelectedAccount == null)
         {
-            using var context = DbFactory.CreateDbContext();
-
-            var totalTransactions = await context.Transaction
-                .CountAsync(t => t.AccountId == SelectedAccount.BankAccountId);
-            TotalPages = (int)Math.Ceiling((double)totalTransactions / TransactionsPerPage);
-            AllTransactions = await context.Transaction
-                .Where(t => t.AccountId == SelectedAccount.BankAccountId)
-                .OrderByDescending(t => t.TransactionDate)
-                .ToListAsync();
-            Transactions = await context.Transaction
-                .Where(t => t.AccountId == SelectedAccount.BankAccountId)
-                .OrderByDescending(t => t.TransactionDate)
-                .Skip((currentPageNumber - 1) * TransactionsPerPage)
-                .Take(TransactionsPerPage)
-                .ToListAsync();
+            AllTransactions = [];
+            Transactions = [];
+            TotalPages = 0;
+            return;
         }
 
-        StateHasChanged();
+        AllTransactions = await TransactionService.GetAllAsync(userId.Value, SelectedAccount.BankAccountId);
+        await LoadTransactionPageAsync();
     }
 
-    private async void OnAccountSelected(ChangeEventArgs e)
+    private async Task LoadTransactionPageAsync()
+    {
+        if (userId == null || SelectedAccount == null) return;
+
+        var page = await TransactionService.GetPageAsync(userId.Value, SelectedAccount.BankAccountId, currentPageNumber, TransactionsPerPage);
+        Transactions = page.Items;
+        TotalPages = page.TotalPages;
+    }
+
+    private async Task OnAccountSelected(ChangeEventArgs e)
     {
         if (int.TryParse(e.Value?.ToString(), out int accountId))
         {
             SelectedAccount = BankAccounts.FirstOrDefault(account => account.BankAccountId == accountId);
             currentPageNumber = 1; // Reset to first page on account change
-            await LoadTransactionsForSelectedAccount();
-            chartData = new ChartData { Labels = GetDefaultDataLabels(12), Datasets = GetDefaultDataSets(1) };
-            barChartOptions = new BarChartOptions { Responsive = true, Interaction = new Interaction { Mode = InteractionMode.Index } };
-            await barChart.UpdateAsync(chartData, barChartOptions);
+            transactionFormMessage = null;
+            await RefreshTransactionsAndChartAsync();
         }
     }
 

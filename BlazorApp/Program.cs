@@ -27,6 +27,14 @@ builder.Services.AddDatabaseDeveloperPageExceptionFilter();
 
 builder.Services.AddSingleton<BlazorApp.Services.OllamaService>();
 
+// Service layer: pages depend on these interfaces (BlazorApp.Contracts) instead of the database context,
+// so business rules and per-user data access live in one place and can be reused by a future API.
+builder.Services.AddScoped<IPasswordHasher<BlazorApp.Models.UserAccount>, PasswordHasher<BlazorApp.Models.UserAccount>>();
+builder.Services.AddScoped<BlazorApp.Contracts.IUserAccountService, BlazorApp.Services.UserAccountService>();
+builder.Services.AddScoped<BlazorApp.Contracts.IBankAccountService, BlazorApp.Services.BankAccountService>();
+builder.Services.AddScoped<BlazorApp.Contracts.ITransactionService, BlazorApp.Services.TransactionService>();
+builder.Services.AddScoped<BlazorApp.Contracts.IBudgetGoalService, BlazorApp.Services.BudgetGoalService>();
+
 
 
 

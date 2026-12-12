@@ -1,7 +1,6 @@
 ﻿@page "/usersettings"
-@using Microsoft.EntityFrameworkCore
-@using BlazorApp.Models
-@inject IDbContextFactory<BlazorApp.Data.BlazorAppContext> DbFactory
+@inject IUserAccountService UserAccountService
+@inject IBankAccountService BankAccountService
 @inject NavigationManager NavigationManager
 @inject AuthenticationStateProvider AuthenticationStateProvider
 @rendermode InteractiveServer
@@ -9,7 +8,7 @@
 <PageTitle>Settings</PageTitle>
 
 
-@if (UserAccount is null)
+@if (Profile is null)
 {
     <p><em>Loading...</em></p>
 }
@@ -21,26 +20,27 @@ else
     <div class="settings-container">
         <div class="row label-container">
             <div class="">
-                <EditForm method="post" Model="UserAccount" OnValidSubmit="UpdateUserAccount" FormName="edit" Enhance>
+                <EditForm method="post" Model="Profile" OnValidSubmit="UpdateUserAccount" FormName="edit" Enhance>
                     <DataAnnotationsValidator />
                     <ValidationSummary />
-                    <input type="hidden" name="UserAccount.UserAccountId" value="@UserAccount.UserAccountId" />
-                    <input type="hidden" name="UserAccount.PasswordHash" value="@UserAccount.PasswordHash" />
-                    <input type="hidden" name="UserAccount.CreationDate" value="@UserAccount.CreationDate" />
+                    @if (!string.IsNullOrEmpty(profileError))
+                    {
+                        <div class="text-danger">@profileError</div>
+                    }
                     <div class="mb-3">
                         <label for="email" class="form-label">New Email:</label>
-                        <InputText id="email" @bind-Value="UserAccount.Email" class="form-control" />
-                        <ValidationMessage For="() => UserAccount.Email" class="text-danger" />
+                        <InputText id="email" @bind-Value="Profile.Email" class="form-control" />
+                        <ValidationMessage For="() => Profile.Email" class="text-danger" />
                     </div>
                     <div class="mb-3">
                         <label for="firstname" class="form-label">New FirstName:</label>
-                        <InputText id="firstname" @bind-Value="UserAccount.FirstName" class="form-control" />
-                        <ValidationMessage For="() => UserAccount.FirstName" class="text-danger" />
+                        <InputText id="firstname" @bind-Value="Profile.FirstName" class="form-control" />
+                        <ValidationMessage For="() => Profile.FirstName" class="text-danger" />
                     </div>
                     <div class="mb-3">
                         <label for="lastname" class="form-label">New LastName:</label>
-                        <InputText id="lastname" @bind-Value="UserAccount.LastName" class="form-control" />
-                        <ValidationMessage For="() => UserAccount.LastName" class="text-danger" />
+                        <InputText id="lastname" @bind-Value="Profile.LastName" class="form-control" />
+                        <ValidationMessage For="() => Profile.LastName" class="text-danger" />
                     </div>
                     <button type="submit" class="btn btn-primary">Save</button>
                 </EditForm>
@@ -50,26 +50,30 @@ else
         <div class="label-container">
             <div class="">
                 <h3 class="green-heading">New Bank Account Creation</h3>
-                <EditForm Model="BankAccount" OnValidSubmit="AddBankAccount" FormName="create" Enhance>
+                <EditForm Model="NewAccount" OnValidSubmit="AddBankAccount" FormName="create" Enhance>
                     <DataAnnotationsValidator />
                     <ValidationSummary class="text-danger" />
+                    @if (!string.IsNullOrEmpty(accountError))
+                    {
+                        <div class="text-danger">@accountError</div>
+                    }
 
                     <!-- Account Type Dropdown -->
                     <div class="mb-3">
                         <label for="accounttype" class="form-label">Account Type:</label>
-                        <InputSelect id="accounttype" @bind-Value="BankAccount.AccountType" class="form-control">
+                        <InputSelect id="accounttype" @bind-Value="NewAccount.AccountType" class="form-control">
                             <option value="Checking">Checking</option>
                             <option value="Savings">Savings</option>
                             <option value="Loan">Loan</option>
                         </InputSelect>
-                        <ValidationMessage For="() => BankAccount.AccountType" class="text-danger" />
+                        <ValidationMessage For="() => NewAccount.AccountType" class="text-danger" />
                     </div>
 
                     <!-- Account Balance Input -->
                     <div class="mb-3">
                         <label for="accountbalance" class="form-label">Initial Balance:</label>
-                        <InputNumber id="accountbalance" @bind-Value="BankAccount.AccountBalance" class="form-control" />
-                        <ValidationMessage For="() => BankAccount.AccountBalance" class="text-danger" />
+                        <InputNumber id="accountbalance" @bind-Value="NewAccount.InitialBalance" class="form-control" />
+                        <ValidationMessage For="() => NewAccount.InitialBalance" class="text-danger" />
                     </div>
 
                     <button type="submit" class="btn btn-primary">Create Bank Account</button>
@@ -83,81 +87,59 @@ else
 }
 
 @code {
-    // Values we want to keep
-    // Pulled from the hidden input values automatically.
-    private int UserAccountId { get; set; }
-    private DateTime CreationDate { get; set; }
-    private string PasswordHash { get; set; }
+    private int? userId;
 
-    [SupplyParameterFromForm]
-    private UserAccount? UserAccount { get; set; } // Not making a new UserAccount, just something to temporarily hold the model
+    // Only the editable fields; the password hash and IDs never reach the browser.
+    [SupplyParameterFromForm(FormName = "edit")]
+    private UpdateProfileRequest? Profile { get; set; }
+    private string? profileError;
+
+    private CreateBankAccountRequest NewAccount { get; set; } = new(); // defaults to "Checking", matching the dropdown
+    private string? accountError;
 
     protected override async Task OnInitializedAsync()
     {
-        using var context = DbFactory.CreateDbContext();
-        // Grab cookies
         var authenticationState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
-        var user = authenticationState.User;
-        // Convert the user ID to an int since the way the claim was implemented was jank
-        UserAccountId = Int32.Parse(user.FindFirst(ClaimTypes.NameIdentifier)?.Value); 
-
-        // Have the temporary UserAccount hold the old user account
-        UserAccount ??= await context.UserAccount.FirstOrDefaultAsync(m => m.UserAccountId == UserAccountId);
-
-        if (UserAccount is null)
+        userId = authenticationState.User.GetUserId();
+        if (userId == null)
         {
-            NavigationManager.NavigateTo("notfound");
+            NavigationManager.NavigateTo("/login");
+            return;
+        }
+
+        if (Profile == null)
+        {
+            var profile = await UserAccountService.GetProfileAsync(userId.Value);
+            if (profile == null)
+            {
+                NavigationManager.NavigateTo("/login");
+                return;
+            }
+            Profile = new UpdateProfileRequest { Email = profile.Email, FirstName = profile.FirstName, LastName = profile.LastName };
         }
     }
 
-    // To protect from overposting attacks, enable the specific properties you want to bind to.
-    // For more information, see https://learn.microsoft.com/aspnet/core/blazor/forms/#mitigate-overposting-attacks.
     private async Task UpdateUserAccount()
     {
-        using var context = DbFactory.CreateDbContext();
-        context.Attach(UserAccount!).State = EntityState.Modified;
-
-        try
+        if (userId == null) return;
+        var result = await UserAccountService.UpdateProfileAsync(userId.Value, Profile!);
+        if (!result.Succeeded)
         {
-            await context.SaveChangesAsync();
+            profileError = result.Error;
+            return;
         }
-        catch (DbUpdateConcurrencyException)
-        {
-            // If for some reason the ID was fucked up and doesn't exist
-            if (!UserAccountExists(UserAccount!.UserAccountId))
-            {
-                NavigationManager.NavigateTo("notfound"); // We don't have this page lol
-            }
-            else
-            {
-                throw;
-            }
-        }
-        //
         NavigationManager.NavigateTo("/dashboard");
     }
 
-    private bool UserAccountExists(int useraccountid)
-    {
-        using var context = DbFactory.CreateDbContext();
-        return context.UserAccount.Any(e => e.UserAccountId == useraccountid);
-    }
-
-    // Bank account properties
-    private BankAccount BankAccount { get; set; } = new() { AccountType = "Checking" }; // match the dropdown's default option
-
     private async Task AddBankAccount()
     {
-        using var context = DbFactory.CreateDbContext();
-
-        // Set the UserAccountId from the current user's ID
-        BankAccount.UserAccountId = UserAccountId;
-
-        // Add and save the bank account to the database
-        context.BankAccount.Add(BankAccount);
-        await context.SaveChangesAsync();
-
-        // Optionally, navigate or display success message
+        if (userId == null) return;
+        var result = await BankAccountService.CreateAccountAsync(userId.Value, NewAccount);
+        if (!result.Succeeded)
+        {
+            accountError = result.Error;
+            return;
+        }
         NavigationManager.NavigateTo("/dashboard");
     }
 }

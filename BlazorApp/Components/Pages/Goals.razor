@@ -1,10 +1,9 @@
 ﻿@page "/goals"
-@using BlazorApp.Models
-@using BlazorApp.Data
-@using Microsoft.EntityFrameworkCore
 @using System.Globalization
 @rendermode InteractiveServer
-@inject IDbContextFactory<BlazorApp.Data.BlazorAppContext> DbFactory
+@inject IBankAccountService BankAccountService
+@inject ITransactionService TransactionService
+@inject IBudgetGoalService BudgetGoalService
 @inject AuthenticationStateProvider AuthenticationStateProvider
 
 <PageTitle>Goals</PageTitle>
@@ -40,7 +39,7 @@
         <div class="grid-container" style="@(!isCreationView ? "display: none;" : "display: flex;")">
             <div>
                 <Grid @ref="grid"
-                TItem="BudgetPlan"
+                TItem="BudgetGoalDto"
                 Class="table table-hover table-bordered table-striped"
                 AllowFiltering="true"
                 AllowPaging="true"
@@ -53,19 +52,19 @@
                 Responsive="true">
 
                     <GridColumns>
-                        <GridColumn TItem="BudgetPlan" PropertyName="BudgetName" SortString="BudgetName" SortKeySelector="item => item.BudgetName" HeaderText="Budget Name" HeaderTextAlignment="Alignment.Center">
+                        <GridColumn TItem="BudgetGoalDto" PropertyName="BudgetName" SortString="BudgetName" SortKeySelector="item => item.BudgetName" HeaderText="Budget Name" HeaderTextAlignment="Alignment.Center">
                             @context.BudgetName
                         </GridColumn>
-                        <GridColumn TItem="BudgetPlan" PropertyName="BudgetAmount" SortString="BudgetAmount" SortKeySelector="item => item.BudgetAmount" HeaderText="Set budget">
+                        <GridColumn TItem="BudgetGoalDto" PropertyName="BudgetAmount" SortString="BudgetAmount" SortKeySelector="item => item.BudgetAmount" HeaderText="Set budget">
                             @context.BudgetAmount
                         </GridColumn>
-                        <GridColumn TItem="BudgetPlan" PropertyName="BudgetExpenditures" SortString="BudgetExpenditures" SortKeySelector="item => item.BudgetExpenditures" HeaderText="Spent So far" HeaderTextAlignment="Alignment.Center">
+                        <GridColumn TItem="BudgetGoalDto" PropertyName="BudgetExpenditures" SortString="BudgetExpenditures" SortKeySelector="item => item.BudgetExpenditures" HeaderText="Spent So far" HeaderTextAlignment="Alignment.Center">
                             @context.BudgetExpenditures
                         </GridColumn>
-                        <GridColumn TItem="BudgetPlan" PropertyName="StartDate" SortString="StartDate" SortKeySelector="item => item.StartDate" HeaderText="Start Date" HeaderTextAlignment="Alignment.Center">
+                        <GridColumn TItem="BudgetGoalDto" PropertyName="StartDate" SortString="StartDate" SortKeySelector="item => item.StartDate" HeaderText="Start Date" HeaderTextAlignment="Alignment.Center">
                             @context.StartDate
                         </GridColumn>
-                        <GridColumn TItem="BudgetPlan" PropertyName="EndDate" SortString="EndDate" SortKeySelector="item => item.EndDate" HeaderText="End Date" HeaderTextAlignment="Alignment.End">
+                        <GridColumn TItem="BudgetGoalDto" PropertyName="EndDate" SortString="EndDate" SortKeySelector="item => item.EndDate" HeaderText="End Date" HeaderTextAlignment="Alignment.End">
                             @context.EndDate
                         </GridColumn>
                     </GridColumns>
@@ -91,22 +90,24 @@
                 <h1>Add goal for @SelectedAccount?.AccountType </h1>
                 <div class="form-container">
 
-                    <EditForm method="post" class="editform" Model="BudgetPlan" OnValidSubmit="AddBudgetPlan" FormName="create" id="create" Enhance>
+                    <EditForm method="post" class="editform" Model="NewGoal" OnValidSubmit="AddBudgetPlan" FormName="create" id="create" Enhance>
                         <fieldset class="input-field fieldset-container">
-                            <input type="hidden" name="BudgetPlan.AccountId" value="@BudgetPlan.AccountId" />
-                            <input type="hidden" name="BudgetPlan.BudgetExpenditures" value="@BudgetPlan.BudgetExpenditures" />
                             <label for="budgetName">Budget Name: </label>
-                            <InputText class="input-box form-control" id="budgetName" placeholder="Name" @bind-Value="BudgetPlan.BudgetName" required />
+                            <InputText class="input-box form-control" id="budgetName" placeholder="Name" @bind-Value="NewGoal.BudgetName" required />
                             <label for="budgetAmount">Budget Amount: </label>
-                            <InputNumber class="input-box form-control" id="budgetAmount" placeholder="Enter Budget" @bind-Value="BudgetPlan.BudgetAmount" required />
+                            <InputNumber class="input-box form-control" id="budgetAmount" placeholder="Enter Budget" @bind-Value="NewGoal.BudgetAmount" required />
                             <label for="startDate">Start Date: </label>
-                            <InputDate class="form-control" id="startDate" @bind-Value="BudgetPlan.StartDate" required />
+                            <InputDate class="form-control" id="startDate" @bind-Value="NewGoal.StartDate" required />
                             <label for="endDate">End Date: </label>
-                            <InputDate class="form-control" id="endDate" @bind-Value="BudgetPlan.EndDate" required />
+                            <InputDate class="form-control" id="endDate" @bind-Value="NewGoal.EndDate" required />
                         </fieldset>
                     </EditForm>
 
                     <button class="btn btn-primary" type="submit" form="create">Add goal</button>
+                    @if (!string.IsNullOrEmpty(goalFormMessage))
+                    {
+                        <div class="text-danger">@goalFormMessage</div>
+                    }
 
                 </div>
             </div>
@@ -149,18 +150,20 @@
      * Try to not learn from this...
      */
 
-    Grid<BudgetPlan> grid = default!;
-    private List<BudgetPlan>? goals;
-    private BudgetPlan? selectedGoal;
-    private HashSet<BudgetPlan> selectedGoals = new();
-    [SupplyParameterFromForm]
-    private BudgetPlan BudgetPlan { get; set; } = new();
+    Grid<BudgetGoalDto> grid = default!;
+    private List<BudgetGoalDto> goals = new();
+    private BudgetGoalDto? selectedGoal;
+    private HashSet<BudgetGoalDto> selectedGoals = new();
+    [SupplyParameterFromForm(FormName = "create")]
+    private CreateBudgetGoalRequest NewGoal { get; set; } = default!;
+    private string? goalFormMessage;
 
+    private int? userId;
     private int? bankAccountId;
-    private List<BankAccount> BankAccounts { get; set; } = new();
-    private BankAccount? SelectedAccount { get; set; }
+    private List<BankAccountDto> BankAccounts { get; set; } = new();
+    private BankAccountDto? SelectedAccount { get; set; }
 
-    private List<Transaction>? transactionList;
+    private IReadOnlyList<TransactionDto>? transactionList;
     private Dictionary<string, decimal> TransactionTotals = new();
 
     private DateTime goalStartDate = DateTime.MinValue;
@@ -170,20 +173,13 @@
 
     protected override async Task OnInitializedAsync()
     {
-        goals = GetGoals();
+        NewGoal ??= new();
         /* Bank account loading */
-        using var context = DbFactory.CreateDbContext();
         var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
-        var user = authState.User;
-
-
-        if (user.Identity?.IsAuthenticated == true)
+        userId = authState.User.GetUserId();
+        if (userId != null)
         {
-            var userEmail = user.FindFirst(ClaimTypes.Name)?.Value;
-            if (!string.IsNullOrEmpty(userEmail))
-            {
-                await LoadBankAccountsForUser(userEmail);
-            }
+            await LoadBankAccountsForUser();
         }
 
         /* Pie chart data */
@@ -198,50 +194,26 @@
         var updatedSum = TransactionTotals.Values.Sum();
     }
 
-    private List<BudgetPlan> GetGoals()
+    private async Task<List<BudgetGoalDto>> GetGoals()
     {
-        if(bankAccountId == null)
-        {
-            return new List<BudgetPlan> { };
-        } else
-        {
-            using var context = DbFactory.CreateDbContext();
-            List<BudgetPlan> goals = context.BudgetPlan.Where(x => x.AccountId == bankAccountId).ToList();
-
-            return goals;
-        }
+        if (userId == null || bankAccountId == null) return new List<BudgetGoalDto>();
+        return (await BudgetGoalService.GetGoalsAsync(userId.Value, bankAccountId.Value)).ToList();
     }
 
-    private Task OnSelectedItemsChanged(HashSet<BudgetPlan> goals)
+    private Task OnSelectedItemsChanged(HashSet<BudgetGoalDto> goals)
     {
         selectedGoals = goals is not null && goals.Any() ? goals : new();
         return Task.CompletedTask;
     }
 
-    private async void DeleteSelected()
+    private async Task DeleteSelected()
     {
-        using var context = DbFactory.CreateDbContext();
-        if(selectedGoals.Count == 0)
-        {
-            // Do nothing, dumb user.
-            return;
-        } else
-        {
-            foreach (var goal in selectedGoals)
-            {
-                var budgetPlan = await context.BudgetPlan.FirstOrDefaultAsync(x => x.BudgetPlanId == goal.BudgetPlanId);
-                if (budgetPlan != null)
-                {
-                    goals.RemoveAll(e => e.BudgetPlanId == goal.BudgetPlanId);
-                    context.BudgetPlan.Remove(budgetPlan);
-                    await context.SaveChangesAsync();
-                } else
-                {
-                    // Do nothing
-                }
-            }
-            selectedGoals.Clear();
-        }
+        if (userId == null || selectedGoals.Count == 0) return;
+
+        var ids = selectedGoals.Select(g => g.BudgetPlanId).ToList();
+        await BudgetGoalService.DeleteGoalsAsync(userId.Value, ids);
+        goals.RemoveAll(g => ids.Contains(g.BudgetPlanId));
+        selectedGoals.Clear();
         await grid.RefreshDataAsync();
     }
 
@@ -250,10 +222,15 @@
         if (int.TryParse(e.Value?.ToString(), out int accountId))
         {
             SelectedAccount = BankAccounts.FirstOrDefault(account => account.BankAccountId == accountId);
-            bankAccountId = SelectedAccount.BankAccountId;
+            bankAccountId = SelectedAccount?.BankAccountId;
         }
         selectedGoals.Clear();
-        goals = GetGoals();
+        goalFormMessage = null;
+        goals = await GetGoals();
+        // The pie chart totals this account's spending, so reload its transactions too.
+        transactionList = userId != null && bankAccountId != null
+            ? await TransactionService.GetAllAsync(userId.Value, bankAccountId.Value)
+            : null;
         if(goals.Count() == 0 || goals == null)
         {
             selectedGoal = null;
@@ -273,55 +250,40 @@
         await grid.RefreshDataAsync();
     }
 
-    private async Task LoadBankAccountsForUser(string email)
+    private async Task LoadBankAccountsForUser()
     {
-        using var context = DbFactory.CreateDbContext();
-        var userAccount = await context.UserAccount.FirstOrDefaultAsync(u => u.Email == email);
+        BankAccounts = (await BankAccountService.GetAccountsAsync(userId!.Value)).ToList();
 
-        if (userAccount != null)
+        if (BankAccounts.Any())
         {
-            BankAccounts = await context.BankAccount
-                .Where(account => account.UserAccountId == userAccount.UserAccountId)
-                .ToListAsync();
-
-            if (BankAccounts.Any())
-            {
-                SelectedAccount = BankAccounts.First();
-                bankAccountId = SelectedAccount.BankAccountId;
-                goals = GetGoals();
-                transactionList = await context.Transaction
-                .Where(t => t.AccountId == bankAccountId)
-                .OrderBy(t => t.TransactionAmount)
-                .ToListAsync();
-            }
+            SelectedAccount = BankAccounts.First();
+            bankAccountId = SelectedAccount.BankAccountId;
+            goals = await GetGoals();
+            transactionList = await TransactionService.GetAllAsync(userId.Value, bankAccountId.Value);
         }
     }
 
     private async Task AddBudgetPlan()
     {
-        using var context = DbFactory.CreateDbContext();
+        if (userId == null || bankAccountId == null)
+        {
+            goalFormMessage = "Create a bank account on the Settings page first.";
+            return;
+        }
 
-        BudgetPlan.AccountId = bankAccountId ?? default(int); // Stupid
-        BudgetPlan.BudgetExpenditures = CalculateTotalExpenditure();
+        // The service checks the dates and amount, and starts "Spent so far" from this account's
+        // transactions in the goal's date range.
+        var result = await BudgetGoalService.CreateGoalAsync(userId.Value, bankAccountId.Value, NewGoal);
+        if (!result.Succeeded)
+        {
+            goalFormMessage = result.Error;
+            return;
+        }
 
-        context.BudgetPlan.Add(BudgetPlan);
-        await context.SaveChangesAsync();
-
+        goalFormMessage = null;
+        goals.Add(result.Value!);
+        NewGoal = new();
         await grid.RefreshDataAsync();
-
-        return;
-    }
-
-    private decimal CalculateTotalExpenditure()
-    {
-        // Possibly move this elsewhere? As a service, or within the model definition?
-        using var context = DbFactory.CreateDbContext();
-
-        decimal totalSpent = context.Transaction
-            .Where(t => t.TransactionDate >= BudgetPlan.StartDate && t.TransactionDate <= BudgetPlan.EndDate)
-            .Sum(t => t.TransactionAmount);
-
-        return totalSpent;
     }
 
     private void OnToggleSwitchChange(ChangeEventArgs e)
@@ -517,7 +479,6 @@
     /* Why did I make this fucking fuck */
     private List<string> GetTransactionDataLabels(int numberOfLabels)
     {
-        using var context = DbFactory.CreateDbContext();
         dataLabelsCount = 0;
         var labels = new List<string>();
         TransactionTotals = new();
@@ -525,13 +486,14 @@
         {
             foreach (var transaction in transactionList)
             {
-                if ((TransactionTotals.ContainsKey(transaction.Merchant)) && (transaction.TransactionDate > goalStartDate) && (transaction.TransactionDate < goalEndDate))
+                var merchant = transaction.Merchant ?? "Unknown";
+                if ((TransactionTotals.ContainsKey(merchant)) && (transaction.TransactionDate > goalStartDate) && (transaction.TransactionDate < goalEndDate))
                 {
-                    TransactionTotals[transaction.Merchant] += transaction.TransactionAmount; // Increment total amount
+                    TransactionTotals[merchant] += transaction.TransactionAmount; // Increment total amount
                 }
-                else if ((!TransactionTotals.ContainsKey(transaction.Merchant)) && (transaction.TransactionDate > goalStartDate) && (transaction.TransactionDate < goalEndDate))
+                else if ((!TransactionTotals.ContainsKey(merchant)) && (transaction.TransactionDate > goalStartDate) && (transaction.TransactionDate < goalEndDate))
                 {
-                    TransactionTotals[transaction.Merchant] = transaction.TransactionAmount; // Add new key with initial amount
+                    TransactionTotals[merchant] = transaction.TransactionAmount; // Add new key with initial amount
                 }
             }
             var SortedTransactionTotals = TransactionTotals
