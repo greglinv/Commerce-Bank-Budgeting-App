@@ -13,6 +13,9 @@ namespace BlazorApp.Contracts
 
     public record TransactionDto(int TransactionId, int AccountId, decimal TransactionAmount, DateTime TransactionDate, string? Merchant);
 
+    // Total spending in one calendar month (1 = January), across all years.
+    public record MonthlySpendingDto(int Month, decimal Total);
+
     // Result of recording a transaction: the new transaction and the account with its updated balance.
     public record AddTransactionResult(TransactionDto Transaction, BankAccountDto Account);
 

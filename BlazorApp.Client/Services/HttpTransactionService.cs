@@ -36,6 +36,9 @@ namespace BlazorApp.Client.Services
             }
         }
 
+        public async Task<IReadOnlyList<MonthlySpendingDto>> GetSpendingByMonthAsync(int userId, int accountId) =>
+            await ApiResponses.GetOrNullAsync<List<MonthlySpendingDto>>(http, $"api/v1/accounts/{accountId}/spending/by-month") ?? [];
+
         public Task<TransactionDto?> GetAsync(int userId, int accountId, int transactionId) =>
             ApiResponses.GetOrNullAsync<TransactionDto>(http, $"{BaseUrl(accountId)}/{transactionId}");
 

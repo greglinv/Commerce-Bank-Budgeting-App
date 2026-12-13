@@ -13,7 +13,7 @@ A responsive, full-stack financial management web application built with Microso
 
 * **Frontend:** Microsoft Blazor: Interactive Server pages, plus a Blazor WebAssembly dashboard that runs in the browser and calls the REST API
 * **Backend:** ASP.NET Core
-* **ORM/Database:** Entity Framework Core with Local SQL Database integration
+* **ORM/Database:** Entity Framework Core with SQL Server (LocalDB locally, Azure SQL in production), plus T-SQL stored procedures
 * **External Services:** * Twilio SendGrid (Email Communication)
     * Ollama (Local LLM for AI Advisory)
 
@@ -42,6 +42,10 @@ The solution has three projects:
 * **Shared contracts:** both sides program against the same interfaces in `BlazorApp.Shared`. On the server they are implemented with EF Core; in the browser, with `HttpClient` calls to the REST API. The dashboard code doesn't know which one it gets.
 * **Services** (`BlazorApp/Services`): business rules (balance updates, budget goal totals, validation) and data access. Every query is scoped to the signed-in user's ID, so server pages, the API and the WebAssembly client all get the same rules and ownership checks.
 * **Login state in the browser:** the server serializes the signed-in user's claims into the page (`AddAuthenticationStateSerialization`), and the client reads them (`AddAuthenticationStateDeserialization`). API calls are same-origin, so the browser sends the login cookie automatically.
+* **Data model:** four tables, `UserAccount` 1-* `BankAccount` 1-* `Transaction`, and `BankAccount` 1-* `BudgetPlan`. Foreign keys with cascade delete, an index on `Transaction (AccountId, TransactionDate)`, and check constraints (spending amounts and budget amounts are positive, a goal's end date is not before its start). `AccountBalance` and `BudgetExpenditures` are stored running totals (deliberately denormalized for fast reads), kept up to date on every write.
+* **Stored procedures** (created in the `AddStoredProcedures` migration and called from `TransactionService`):
+  * `usp_AddTransaction` checks that the account is the user's, lowers the balance, inserts the transaction and updates matching budget goals in one database transaction. The balance changes with a single `UPDATE ... SET AccountBalance = AccountBalance - @Amount`, so transactions saved at the same moment can't overwrite each other.
+  * `usp_GetSpendingByMonth` totals an account's spending per calendar month for the dashboard chart, so the browser gets at most 12 rows instead of the whole history.
 * **First visit:** the dashboard downloads the .NET WebAssembly runtime (about 3 MB compressed) once; the browser caches it after that.
 
 ## REST API
@@ -55,6 +59,7 @@ Version 1 of the API lives under `/api/v1` and uses the same login cookie as the
 | GET | `/api/v1/accounts/{accountId}` | One bank account |
 | GET / POST | `/api/v1/accounts/{accountId}/transactions` | Paged transactions (`?page=1&pageSize=20`) or record spending |
 | GET | `/api/v1/accounts/{accountId}/transactions/{transactionId}` | One transaction |
+| GET | `/api/v1/accounts/{accountId}/spending/by-month` | Spending totals per calendar month (1-12), for charts |
 | POST | `/api/v1/accounts/{accountId}/transactions/sample` | Load six months of demo data into an empty account |
 | GET / POST | `/api/v1/accounts/{accountId}/budgets` | List or create budget goals |
 | GET / DELETE | `/api/v1/budgets/{goalId}` | One budget goal |
@@ -82,7 +87,7 @@ Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) an
    git clone [https://github.com/greglinv/Commerce-Bank-Budgeting-App.git](https://github.com/greglinv/Commerce-Bank-Budgeting-App.git)
    cd Commerce-Bank-Budgeting-App
    ```
-2. **Database Migration: Ensure LocalDB is installed and run dotnet ef database update.**
+2. **Database Migration:** ensure LocalDB is installed, then from the `BlazorApp` folder run `dotnet tool restore` and `dotnet ef database update`. This creates the tables, constraints and stored procedures.
 3. **Run Application:** from the `BlazorApp` folder, run `dotnet run`. This builds `BlazorApp.Client` and `BlazorApp.Shared` too. Open the `BlazorApp/BlazorApp.sln` solution in Visual Studio to work on all three projects; publishing `BlazorApp` includes the WebAssembly client.
 
 ## Configuration
@@ -112,6 +117,9 @@ Uses an App Service **Free F1** plan and the **Azure SQL Database free offer**.
    dotnet tool restore
    dotnet ef database update --connection "Server=tcp:<server>.database.windows.net,1433;Database=<db>;User ID=<user>;Password=<password>;Encrypt=True;"
    ```
+   Apply new migrations **before** publishing code that depends on them: adding a transaction calls the `usp_AddTransaction` stored procedure, which only exists once the migrations have run.
+
+   **Existing data and constraints:** the `AddRelationalConstraints` migration never deletes rows. If old rows break a new rule (for example, transactions whose account was deleted), that constraint is still enforced for new and changed rows but is left *untrusted*. To see which constraints are untrusted, run `SELECT name FROM sys.foreign_keys WHERE is_not_trusted = 1 UNION ALL SELECT name FROM sys.check_constraints WHERE is_not_trusted = 1`. After cleaning up the offending rows, run `ALTER TABLE [<table>] WITH CHECK CHECK CONSTRAINT [<name>]` to validate it.
 3. **Web app:** Create an App Service (Publish: Code, Runtime stack: **.NET 10 (LTS)**, OS: Windows, Pricing plan: **Free F1**). Under *Configuration*, turn **Web sockets On** (required by Blazor Server). Under *Environment variables*, add a connection string named `BlazorAppContext` (type **SQLAzure**) and the `Twilio__*` settings.
 4. **Publish:** In Visual Studio, right-click the project → **Publish** → Azure → App Service, and pick the web app. (If you use GitHub Actions instead, the project lives in `BlazorApp/`, not the repo root.)
 

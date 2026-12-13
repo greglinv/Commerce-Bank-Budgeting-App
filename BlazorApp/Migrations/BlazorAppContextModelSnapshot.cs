@@ -17,7 +17,7 @@ namespace BlazorApp.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "8.0.10")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -43,6 +43,8 @@ namespace BlazorApp.Migrations
 
                     b.HasKey("BankAccountId");
 
+                    b.HasIndex("UserAccountId");
+
                     b.ToTable("BankAccount");
                 });
 
@@ -65,7 +67,8 @@ namespace BlazorApp.Migrations
 
                     b.Property<string>("BudgetName")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
 
                     b.Property<DateTime>("EndDate")
                         .HasColumnType("datetime2");
@@ -75,7 +78,14 @@ namespace BlazorApp.Migrations
 
                     b.HasKey("BudgetPlanId");
 
-                    b.ToTable("BudgetPlan");
+                    b.HasIndex("AccountId");
+
+                    b.ToTable("BudgetPlan", t =>
+                        {
+                            t.HasCheckConstraint("CK_BudgetPlan_Amount_Positive", "[BudgetAmount] > 0");
+
+                            t.HasCheckConstraint("CK_BudgetPlan_Dates", "[EndDate] >= [StartDate]");
+                        });
                 });
 
             modelBuilder.Entity("BlazorApp.Models.Transaction", b =>
@@ -101,7 +111,12 @@ namespace BlazorApp.Migrations
 
                     b.HasKey("TransactionId");
 
-                    b.ToTable("Transaction");
+                    b.HasIndex("AccountId", "TransactionDate");
+
+                    b.ToTable("Transaction", t =>
+                        {
+                            t.HasCheckConstraint("CK_Transaction_Amount_Positive", "[TransactionAmount] > 0");
+                        });
                 });
 
             modelBuilder.Entity("BlazorApp.Models.UserAccount", b =>
@@ -140,6 +155,33 @@ namespace BlazorApp.Migrations
                         .IsUnique();
 
                     b.ToTable("UserAccount");
+                });
+
+            modelBuilder.Entity("BlazorApp.Models.BankAccount", b =>
+                {
+                    b.HasOne("BlazorApp.Models.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("UserAccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("BlazorApp.Models.BudgetPlan", b =>
+                {
+                    b.HasOne("BlazorApp.Models.BankAccount", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("BlazorApp.Models.Transaction", b =>
+                {
+                    b.HasOne("BlazorApp.Models.BankAccount", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 #pragma warning restore 612, 618
         }

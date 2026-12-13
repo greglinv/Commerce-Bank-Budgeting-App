@@ -115,7 +115,8 @@
     private int? userId;
     private List<BankAccountDto> BankAccounts { get; set; } = new();
     private BankAccountDto? SelectedAccount { get; set; }
-    private IReadOnlyList<TransactionDto> AllTransactions { get; set; } = [];
+    // Spending per calendar month for the chart, totalled by the database (usp_GetSpendingByMonth).
+    private IReadOnlyList<MonthlySpendingDto> MonthlySpending { get; set; } = [];
     private IReadOnlyList<TransactionDto> Transactions { get; set; } = [];
 
     private const int TransactionsPerPage = 5;
@@ -263,13 +264,13 @@
     {
         if (userId == null || SelectedAccount == null)
         {
-            AllTransactions = [];
+            MonthlySpending = [];
             Transactions = [];
             TotalPages = 0;
             return;
         }
 
-        AllTransactions = await TransactionService.GetAllAsync(userId.Value, SelectedAccount.BankAccountId);
+        MonthlySpending = await TransactionService.GetSpendingByMonthAsync(userId.Value, SelectedAccount.BankAccountId);
         await LoadTransactionPageAsync();
     }
 
@@ -403,26 +404,14 @@
             };
     }
 
+    // One value per month, January to December; months with no spending are left empty (null).
     private List<double?> GetTransactionData()
     {
-        List<double?> data;
-        // Initialize the dictionary with months as keys and 0 as default values
-        var monthSums = months.ToDictionary(month => month, month => (double?)null);
-        // Group transactions by month
-        foreach (var transaction in AllTransactions)
+        var data = new List<double?>(new double?[months.Length]);
+        foreach (var month in MonthlySpending)
         {
-            var monthName = months[transaction.TransactionDate.Month - 1]; // Month is 1-based
-            if (monthSums[monthName] == null)
-            {
-                monthSums[monthName] = (double) transaction.TransactionAmount; // Initialize with the transaction amount
-            }
-            else
-            {
-                monthSums[monthName] += (double) transaction.TransactionAmount; // Add to the existing sum
-            }
+            data[month.Month - 1] = (double)month.Total; // Month is 1-based
         }
-        data = monthSums.Values.ToList();
-
         return data;
     }
 

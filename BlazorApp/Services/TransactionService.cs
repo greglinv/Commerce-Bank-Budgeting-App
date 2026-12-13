@@ -1,6 +1,8 @@
+using System.Data;
 using BlazorApp.Contracts;
 using BlazorApp.Data;
 using BlazorApp.Models;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace BlazorApp.Services
@@ -58,29 +60,48 @@ namespace BlazorApp.Services
             if (RequestValidation.FirstError(request) is { } error) return ServiceResult<AddTransactionResult>.Failure(error);
             if (request.TransactionDate.Date > DateTime.Today) return ServiceResult<AddTransactionResult>.Failure("The date can't be in the future.");
 
+            var merchant = request.Merchant!.Trim();
+            var amount = Math.Round(request.Amount!.Value, 2);
+            // Dates are stored without a time zone; drop any "local time" marker so the API returns
+            // the same value on create as on every later read.
+            var date = DateTime.SpecifyKind(request.TransactionDate.Date, DateTimeKind.Unspecified);
+
+            // The stored procedure (see the AddStoredProcedures migration) checks ownership, lowers the balance,
+            // inserts the transaction and updates matching budget goals in one database transaction.
+            // Doing the balance change in SQL avoids a lost update when two transactions are added at once.
+            var transactionId = new SqlParameter("@TransactionId", SqlDbType.Int) { Direction = ParameterDirection.Output };
+            var newBalance = new SqlParameter("@NewBalance", SqlDbType.Decimal) { Precision = 18, Scale = 2, Direction = ParameterDirection.Output };
+            var accountType = new SqlParameter("@AccountType", SqlDbType.NVarChar, 100) { Direction = ParameterDirection.Output };
+
             await using var context = await dbFactory.CreateDbContextAsync();
-            var account = await context.BankAccount.FirstOrDefaultAsync(a => a.BankAccountId == accountId && a.UserAccountId == userId);
-            if (account == null) return ServiceResult<AddTransactionResult>.Failure("That account no longer exists.", ServiceErrorKind.NotFound);
+            await context.Database.ExecuteSqlRawAsync(
+                "EXEC [dbo].[usp_AddTransaction] @UserAccountId, @AccountId, @Amount, @TransactionDate, @Merchant, " +
+                "@TransactionId OUTPUT, @NewBalance OUTPUT, @AccountType OUTPUT",
+                new SqlParameter("@UserAccountId", userId),
+                new SqlParameter("@AccountId", accountId),
+                new SqlParameter("@Amount", SqlDbType.Decimal) { Precision = 18, Scale = 2, Value = amount },
+                new SqlParameter("@TransactionDate", SqlDbType.DateTime2) { Value = date },
+                new SqlParameter("@Merchant", SqlDbType.NVarChar, 100) { Value = merchant },
+                transactionId, newBalance, accountType);
 
-            var transaction = new Transaction
-            {
-                AccountId = accountId,
-                Merchant = request.Merchant!.Trim(),
-                TransactionAmount = Math.Round(request.Amount!.Value, 2),
-                // Dates are stored without a time zone; drop any "local time" marker so the API returns
-                // the same value on create as on every later read.
-                TransactionDate = DateTime.SpecifyKind(request.TransactionDate.Date, DateTimeKind.Unspecified)
-            };
-            context.Transaction.Add(transaction);
-
-            // Spending comes out of the balance and counts toward matching goals; all saved together.
-            account.AccountBalance -= transaction.TransactionAmount;
-            await ApplyToBudgetGoalsAsync(context, accountId, [transaction]);
-            await context.SaveChangesAsync();
+            // NULL means the account doesn't exist or isn't the user's, and nothing was changed.
+            if (newBalance.Value is DBNull)
+                return ServiceResult<AddTransactionResult>.Failure("That account no longer exists.", ServiceErrorKind.NotFound);
 
             return ServiceResult<AddTransactionResult>.Success(new AddTransactionResult(
-                new TransactionDto(transaction.TransactionId, transaction.AccountId, transaction.TransactionAmount, transaction.TransactionDate, transaction.Merchant),
-                new BankAccountDto(account.BankAccountId, account.AccountType, account.AccountBalance)));
+                new TransactionDto((int)transactionId.Value, accountId, amount, date, merchant),
+                new BankAccountDto(accountId, (string)accountType.Value, (decimal)newBalance.Value)));
+        }
+
+        public async Task<IReadOnlyList<MonthlySpendingDto>> GetSpendingByMonthAsync(int userId, int accountId)
+        {
+            await using var context = await dbFactory.CreateDbContextAsync();
+
+            // Grouped and summed in the database by a stored procedure (see the AddStoredProcedures migration).
+            // The interpolated values are sent as SQL parameters, not pasted into the SQL text.
+            return await context.Database
+                .SqlQuery<MonthlySpendingDto>($"EXEC [dbo].[usp_GetSpendingByMonth] @UserAccountId = {userId}, @AccountId = {accountId}")
+                .ToListAsync();
         }
 
         // Typical monthly spending used to generate demo data: merchant, min amount, max amount, times per month.
@@ -138,7 +159,7 @@ namespace BlazorApp.Services
         }
 
         // Adds each transaction's amount to the account's budget goals whose date range covers it.
-        // (Previously done inside BlazorAppContext.SaveChanges; kept here so the rule lives with the other business logic.)
+        // Used for sample data; single transactions get the same rule inside usp_AddTransaction.
         private static async Task ApplyToBudgetGoalsAsync(BlazorAppContext context, int accountId, IReadOnlyCollection<Transaction> transactions)
         {
             var goals = await context.BudgetPlan.Where(g => g.AccountId == accountId).ToListAsync();

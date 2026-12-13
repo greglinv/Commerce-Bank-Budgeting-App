@@ -34,6 +34,10 @@ namespace BlazorApp.Contracts
         // Newest first. Used for charts and summaries.
         Task<IReadOnlyList<TransactionDto>> GetAllAsync(int userId, int accountId);
 
+        // Spending totals per calendar month, for the Dashboard chart. Months with no spending are left out;
+        // an account that isn't the user's returns an empty list.
+        Task<IReadOnlyList<MonthlySpendingDto>> GetSpendingByMonthAsync(int userId, int accountId);
+
         // Null if the transaction doesn't exist or isn't in one of the user's accounts.
         Task<TransactionDto?> GetAsync(int userId, int accountId, int transactionId);
 
