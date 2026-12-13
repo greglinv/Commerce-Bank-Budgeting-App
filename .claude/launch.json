@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "blazorapp",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": [
+        "run",
+        "--project",
+        "BlazorApp/BlazorApp.csproj",
+        "--launch-profile",
+        "http"
+      ],
+      "port": 5178
+    }
+  ]
+}

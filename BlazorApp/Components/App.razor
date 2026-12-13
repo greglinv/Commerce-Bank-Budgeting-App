@@ -8,11 +8,13 @@
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-T3c6CoIi6uLrA9TneNEoa7RxnatzjcDSCmG1MXxSR1GAsXEV/Dwwykc2MPK8M2HN" crossorigin="anonymous">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet" />
     <link href="_content/Blazor.Bootstrap/blazor.bootstrap.css" rel="stylesheet" />
-    <link rel="stylesheet" href="app.css" />
+    <!-- @Assets[...] adds a content hash to the URL (e.g. app.abc123.css), so browsers fetch the new file
+         after every deploy instead of reusing a stale cached copy. -->
+    <link rel="stylesheet" href="@Assets["app.css"]" />
     
     <!-- Scoped CSS for every component (Component.razor.css files), including those in BlazorApp.Client.
          If a scoped style doesn't apply to a child component, use ::deep in the parent's CSS. -->
-    <link href="BlazorApp.styles.css" rel="stylesheet" />
+    <link href="@Assets["BlazorApp.styles.css"]" rel="stylesheet" />
     <link rel="icon" type="image/png" href="favicon.png" />
     <ImportMap />
     <HeadOutlet />
@@ -20,7 +22,7 @@
 
 <body>
     <Routes />
-    <script src="_framework/blazor.web.js"></script>
+    <script src="@Assets["_framework/blazor.web.js"]"></script>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
     <!-- Add chart.js reference if chart components are used in your application. -->
