@@ -1,5 +1,4 @@
 using System.ComponentModel.DataAnnotations;
-using System.Security.Claims;
 using BlazorApp.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -21,12 +20,5 @@ namespace BlazorApp.Services
     {
         public static Task<bool> UserOwnsAccountAsync(this BlazorAppContext context, int userId, int accountId) =>
             context.BankAccount.AnyAsync(a => a.BankAccountId == accountId && a.UserAccountId == userId);
-    }
-
-    public static class ClaimsPrincipalExtensions
-    {
-        // The login cookie stores the user's database ID in the NameIdentifier claim (see Login.razor).
-        public static int? GetUserId(this ClaimsPrincipal user) =>
-            int.TryParse(user.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) ? id : null;
     }
 }

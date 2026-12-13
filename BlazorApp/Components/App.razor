@@ -10,12 +10,11 @@
     <link href="_content/Blazor.Bootstrap/blazor.bootstrap.css" rel="stylesheet" />
     <link rel="stylesheet" href="app.css" />
     
+    <!-- Scoped CSS for every component (Component.razor.css files), including those in BlazorApp.Client.
+         If a scoped style doesn't apply to a child component, use ::deep in the parent's CSS. -->
     <link href="BlazorApp.styles.css" rel="stylesheet" />
-
-    <!-- Attach a custom scoped css for every page. [If it exists] -->
-    <!-- If you cannot get a locally scoped css to work, are you using a blazor component? If so, apply ::deep before your css classes attached to blazor components. -->
-    <link rel="stylesheet" href="{ASSEMBLY NAME}.styles.css" />
     <link rel="icon" type="image/png" href="favicon.png" />
+    <ImportMap />
     <HeadOutlet />
 </head>
 

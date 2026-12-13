@@ -5,6 +5,9 @@ BlazorApp/.vscode/
 BlazorApp/.idea/
 BlazorApp/bin/
 BlazorApp/obj/
+# Build output of every project (BlazorApp, BlazorApp.Client, BlazorApp.Shared)
+**/bin/
+**/obj/
 .vs/
 /BlazorApp/bin/Debug/net8.0/BlazorApp.dll
 /BlazorApp/bin/Debug/net8.0/BlazorApp.exe

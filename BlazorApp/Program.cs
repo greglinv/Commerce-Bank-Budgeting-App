@@ -74,8 +74,13 @@ builder.Services.AddBlazorBootstrap();
 
 
 // Add services to the container.
+// Server-rendered pages run on the server (InteractiveServer); pages in BlazorApp.Client run in the browser
+// (InteractiveWebAssembly) and use the REST API. The signed-in user's claims, including the user ID, are
+// serialized into the page so WebAssembly components know who is logged in.
 builder.Services.AddRazorComponents()
-    .AddInteractiveServerComponents();
+    .AddInteractiveServerComponents()
+    .AddInteractiveWebAssemblyComponents()
+    .AddAuthenticationStateSerialization(options => options.SerializeAllClaims = true);
 
 // REST API support: RFC 9457 problem details for errors, and an OpenAPI document describing /api/v1.
 builder.Services.AddProblemDetails();
@@ -103,6 +108,7 @@ else
 {
     // Development-only: lets the EF error page apply pending migrations. Must not be exposed in production.
     app.UseMigrationsEndPoint();
+    app.UseWebAssemblyDebugging();
 }
 
 // The scaffolded CRUD pages (/useraccounts, /transactions, /bankaccounts, /budgetplans) are debug tools
@@ -124,7 +130,9 @@ if (!app.Environment.IsDevelopment() && !app.Configuration.GetValue<bool>("Enabl
 
 app.UseHttpsRedirection();
 
-app.UseStaticFiles();
+// Serves wwwroot plus the WebAssembly client's files (_framework/...) from the build's static asset manifest,
+// with compression and cache headers. Required for blazor.web.js once the app has a WebAssembly project.
+app.MapStaticAssets();
 
 // Also for authentication and authorization
 // https://www.youtube.com/watch?v=GKvEuA80FAE
@@ -140,6 +148,8 @@ app.MapOpenApi();
 app.MapScalarApiReference();
 
 app.MapRazorComponents<App>()
-    .AddInteractiveServerRenderMode();
+    .WithStaticAssets()
+    .AddInteractiveServerRenderMode()
+    .AddInteractiveWebAssemblyRenderMode();
 
 app.Run();

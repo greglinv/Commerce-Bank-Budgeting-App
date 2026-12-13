@@ -11,7 +11,7 @@ A responsive, full-stack financial management web application built with Microso
 
 ## Technology Stack
 
-* **Frontend:** Microsoft Blazor (WebAssembly/Server)
+* **Frontend:** Microsoft Blazor: Interactive Server pages, plus a Blazor WebAssembly dashboard that runs in the browser and calls the REST API
 * **Backend:** ASP.NET Core
 * **ORM/Database:** Entity Framework Core with Local SQL Database integration
 * **External Services:** * Twilio SendGrid (Email Communication)
@@ -19,21 +19,30 @@ A responsive, full-stack financial management web application built with Microso
 
 ## System Architecture
 
-The app is an **ASP.NET Core** Blazor Server application organized in layers:
+The solution has three projects:
+
+| Project | Runs on | Contains |
+|---|---|---|
+| `BlazorApp` | Server (ASP.NET Core) | Server-rendered pages, the REST API, EF Core services and the database |
+| `BlazorApp.Client` | Browser (Blazor WebAssembly) | The dashboard and HTTP implementations of the service interfaces |
+| `BlazorApp.Shared` | Both | Service interfaces, DTOs and validated request models (`Contracts/`) |
 
 ```
-Blazor pages (Components/Pages)    REST API (Api/, /api/v1)
-              \                       /
-        Service interfaces (Contracts/IServices.cs)
-                         |
-        EF Core implementations (Services/)
-                         |
-        Entity Framework Core -> SQL Server / Azure SQL
+ Browser                                     Server
+ ---------------------------------           ------------------------------------------
+ Dashboard (WebAssembly)                     Pages (Interactive Server)
+   |                                           |
+ IBankAccountService / ITransactionService   Service interfaces (BlazorApp.Shared)
+   = HttpBankAccountService,                   = EF Core services (BlazorApp/Services)
+     HttpTransactionService                    |
+   |                                         Entity Framework Core -> SQL Server / Azure SQL
+   +---- HTTPS, JSON ----> REST API (/api/v1) --^
 ```
 
-* **Contracts** (`BlazorApp/Contracts`): service interfaces, DTOs returned to callers, and validated request models.
-* **Services** (`BlazorApp/Services`): business rules (balance updates, budget goal totals, validation) and data access. Every query is scoped to the signed-in user's ID.
-* **UI and API**: the Blazor pages and the REST API both call the same interfaces, so they share the same rules and ownership checks.
+* **Shared contracts:** both sides program against the same interfaces in `BlazorApp.Shared`. On the server they are implemented with EF Core; in the browser, with `HttpClient` calls to the REST API. The dashboard code doesn't know which one it gets.
+* **Services** (`BlazorApp/Services`): business rules (balance updates, budget goal totals, validation) and data access. Every query is scoped to the signed-in user's ID, so server pages, the API and the WebAssembly client all get the same rules and ownership checks.
+* **Login state in the browser:** the server serializes the signed-in user's claims into the page (`AddAuthenticationStateSerialization`), and the client reads them (`AddAuthenticationStateDeserialization`). API calls are same-origin, so the browser sends the login cookie automatically.
+* **First visit:** the dashboard downloads the .NET WebAssembly runtime (about 3 MB compressed) once; the browser caches it after that.
 
 ## REST API
 
@@ -74,7 +83,7 @@ Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) an
    cd Commerce-Bank-Budgeting-App
    ```
 2. **Database Migration: Ensure LocalDB is installed and run dotnet ef database update.**
-3. **Run Application: Execute dotnet run to launch the Blazor server.**
+3. **Run Application:** from the `BlazorApp` folder, run `dotnet run`. This builds `BlazorApp.Client` and `BlazorApp.Shared` too. Open the `BlazorApp/BlazorApp.sln` solution in Visual Studio to work on all three projects; publishing `BlazorApp` includes the WebAssembly client.
 
 ## Configuration
 
