@@ -131,7 +131,7 @@
         if (userId == null || SelectedAccount == null || isSaving) return;
 
         isSaving = true;
-        ServiceResult<BankAccountDto> result;
+        ServiceResult<AddTransactionResult> result;
         try
         {
             // The service validates the input, saves the transaction, lowers the balance and updates matching goals.
@@ -154,7 +154,7 @@
         }
 
         // Keep the account dropdown's "Balance:" text in sync.
-        ReplaceAccount(result.Value!);
+        ReplaceAccount(result.Value!.Account);
 
         transactionFormMessage = $"Added ${Math.Round(NewTransactionAmount!.Value, 2):0.00} at {NewTransactionMerchant!.Trim()}.";
         NewTransactionMerchant = null;

@@ -19,6 +19,16 @@ namespace BlazorApp.Services
                 .ToListAsync();
         }
 
+        public async Task<BudgetGoalDto?> GetGoalAsync(int userId, int goalId)
+        {
+            await using var context = await dbFactory.CreateDbContextAsync();
+            var ownedAccountIds = context.BankAccount.Where(a => a.UserAccountId == userId).Select(a => a.BankAccountId);
+            return await context.BudgetPlan
+                .Where(g => g.BudgetPlanId == goalId && ownedAccountIds.Contains(g.AccountId))
+                .Select(g => new BudgetGoalDto(g.BudgetPlanId, g.AccountId, g.BudgetName, g.BudgetAmount, g.BudgetExpenditures, g.StartDate, g.EndDate))
+                .FirstOrDefaultAsync();
+        }
+
         public async Task<ServiceResult<BudgetGoalDto>> CreateGoalAsync(int userId, int accountId, CreateBudgetGoalRequest request)
         {
             if (RequestValidation.FirstError(request) is { } error) return ServiceResult<BudgetGoalDto>.Failure(error);
@@ -27,7 +37,7 @@ namespace BlazorApp.Services
 
             await using var context = await dbFactory.CreateDbContextAsync();
             if (!await context.UserOwnsAccountAsync(userId, accountId))
-                return ServiceResult<BudgetGoalDto>.Failure("Select one of your accounts first.");
+                return ServiceResult<BudgetGoalDto>.Failure("Select one of your accounts first.", ServiceErrorKind.NotFound);
 
             var start = request.StartDate.Date;
             var end = request.EndDate.Date;

@@ -17,6 +17,15 @@ namespace BlazorApp.Services
                 .ToListAsync();
         }
 
+        public async Task<BankAccountDto?> GetAccountAsync(int userId, int accountId)
+        {
+            await using var context = await dbFactory.CreateDbContextAsync();
+            return await context.BankAccount
+                .Where(a => a.BankAccountId == accountId && a.UserAccountId == userId)
+                .Select(a => new BankAccountDto(a.BankAccountId, a.AccountType, a.AccountBalance))
+                .FirstOrDefaultAsync();
+        }
+
         public async Task<ServiceResult<BankAccountDto>> CreateAccountAsync(int userId, CreateBankAccountRequest request)
         {
             if (RequestValidation.FirstError(request) is { } error) return ServiceResult<BankAccountDto>.Failure(error);

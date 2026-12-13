@@ -13,6 +13,9 @@ namespace BlazorApp.Contracts
 
     public record TransactionDto(int TransactionId, int AccountId, decimal TransactionAmount, DateTime TransactionDate, string? Merchant);
 
+    // Result of recording a transaction: the new transaction and the account with its updated balance.
+    public record AddTransactionResult(TransactionDto Transaction, BankAccountDto Account);
+
     public record BudgetGoalDto(
         int BudgetPlanId,
         int AccountId,

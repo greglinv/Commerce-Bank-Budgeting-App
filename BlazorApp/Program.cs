@@ -1,4 +1,6 @@
-﻿using BlazorApp.Components;
+﻿using BlazorApp.Api;
+using BlazorApp.Components;
+using Scalar.AspNetCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using BlazorApp.Data;
@@ -47,6 +49,19 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         options.LoginPath = "/login";
         options.Cookie.MaxAge = TimeSpan.FromDays(7);
         options.AccessDeniedPath = "/access-denied";
+
+        // Pages redirect to /login, but API callers need a status code they can act on, not an HTML page.
+        options.Events.OnRedirectToLogin = context => RedirectOrStatus(context, StatusCodes.Status401Unauthorized);
+        options.Events.OnRedirectToAccessDenied = context => RedirectOrStatus(context, StatusCodes.Status403Forbidden);
+
+        static Task RedirectOrStatus(Microsoft.AspNetCore.Authentication.RedirectContext<CookieAuthenticationOptions> context, int apiStatusCode)
+        {
+            if (context.Request.Path.StartsWithSegments("/api"))
+                context.Response.StatusCode = apiStatusCode;
+            else
+                context.Response.Redirect(context.RedirectUri);
+            return Task.CompletedTask;
+        }
     });
 // Authorization
 builder.Services.AddAuthorization();
@@ -62,12 +77,25 @@ builder.Services.AddBlazorBootstrap();
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
+// REST API support: RFC 9457 problem details for errors, and an OpenAPI document describing /api/v1.
+builder.Services.AddProblemDetails();
+builder.Services.AddOpenApi(options => options.AddDocumentTransformer((document, context, cancellationToken) =>
+{
+    document.Info.Title = "Commerce Bank Budgeting API";
+    document.Info.Description =
+        "REST API for bank accounts, transactions and budget goals. " +
+        "Sign in on the website first: the API uses the same login cookie, and every endpoint only sees the signed-in user's data.";
+    return Task.CompletedTask;
+}));
+
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
+    // API requests get a JSON problem details response for unexpected errors instead of the HTML error page.
+    app.UseWhen(context => context.Request.Path.StartsWithSegments("/api"), api => api.UseExceptionHandler());
     // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
     app.UseHsts();
 }
@@ -104,6 +132,12 @@ app.UseAuthentication();
 app.UseAuthorization();
 // For some reason this has to be after authentication. If antiforgery issues are giving you trouble, this is the place to temporarily (or permanently) comment out
 app.UseAntiforgery();
+
+// REST API (see Api/ApiEndpoints.cs) and its documentation:
+// /openapi/v1.json is the machine-readable spec, /scalar is an interactive page for trying the endpoints.
+app.MapApiV1();
+app.MapOpenApi();
+app.MapScalarApiReference();
 
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();

@@ -42,21 +42,34 @@ namespace BlazorApp.Services
                 .ToListAsync();
         }
 
-        public async Task<ServiceResult<BankAccountDto>> AddAsync(int userId, int accountId, CreateTransactionRequest request)
+        public async Task<TransactionDto?> GetAsync(int userId, int accountId, int transactionId)
         {
-            if (RequestValidation.FirstError(request) is { } error) return ServiceResult<BankAccountDto>.Failure(error);
-            if (request.TransactionDate.Date > DateTime.Today) return ServiceResult<BankAccountDto>.Failure("The date can't be in the future.");
+            await using var context = await dbFactory.CreateDbContextAsync();
+            if (!await context.UserOwnsAccountAsync(userId, accountId)) return null;
+
+            return await context.Transaction
+                .Where(t => t.TransactionId == transactionId && t.AccountId == accountId)
+                .Select(t => new TransactionDto(t.TransactionId, t.AccountId, t.TransactionAmount, t.TransactionDate, t.Merchant))
+                .FirstOrDefaultAsync();
+        }
+
+        public async Task<ServiceResult<AddTransactionResult>> AddAsync(int userId, int accountId, CreateTransactionRequest request)
+        {
+            if (RequestValidation.FirstError(request) is { } error) return ServiceResult<AddTransactionResult>.Failure(error);
+            if (request.TransactionDate.Date > DateTime.Today) return ServiceResult<AddTransactionResult>.Failure("The date can't be in the future.");
 
             await using var context = await dbFactory.CreateDbContextAsync();
             var account = await context.BankAccount.FirstOrDefaultAsync(a => a.BankAccountId == accountId && a.UserAccountId == userId);
-            if (account == null) return ServiceResult<BankAccountDto>.Failure("That account no longer exists.");
+            if (account == null) return ServiceResult<AddTransactionResult>.Failure("That account no longer exists.", ServiceErrorKind.NotFound);
 
             var transaction = new Transaction
             {
                 AccountId = accountId,
                 Merchant = request.Merchant!.Trim(),
                 TransactionAmount = Math.Round(request.Amount!.Value, 2),
-                TransactionDate = request.TransactionDate.Date
+                // Dates are stored without a time zone; drop any "local time" marker so the API returns
+                // the same value on create as on every later read.
+                TransactionDate = DateTime.SpecifyKind(request.TransactionDate.Date, DateTimeKind.Unspecified)
             };
             context.Transaction.Add(transaction);
 
@@ -65,7 +78,9 @@ namespace BlazorApp.Services
             await ApplyToBudgetGoalsAsync(context, accountId, [transaction]);
             await context.SaveChangesAsync();
 
-            return ServiceResult<BankAccountDto>.Success(new BankAccountDto(account.BankAccountId, account.AccountType, account.AccountBalance));
+            return ServiceResult<AddTransactionResult>.Success(new AddTransactionResult(
+                new TransactionDto(transaction.TransactionId, transaction.AccountId, transaction.TransactionAmount, transaction.TransactionDate, transaction.Merchant),
+                new BankAccountDto(account.BankAccountId, account.AccountType, account.AccountBalance)));
         }
 
         // Typical monthly spending used to generate demo data: merchant, min amount, max amount, times per month.
@@ -84,7 +99,7 @@ namespace BlazorApp.Services
         {
             await using var context = await dbFactory.CreateDbContextAsync();
             if (!await context.UserOwnsAccountAsync(userId, accountId))
-                return ServiceResult<int>.Failure("That account no longer exists.");
+                return ServiceResult<int>.Failure("That account no longer exists.", ServiceErrorKind.NotFound);
 
             // Only fill empty accounts, so a double click can't duplicate the data.
             if (await context.Transaction.AnyAsync(t => t.AccountId == accountId)) return ServiceResult<int>.Success(0);

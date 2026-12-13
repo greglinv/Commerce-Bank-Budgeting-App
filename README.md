@@ -19,9 +19,50 @@ A responsive, full-stack financial management web application built with Microso
 
 ## System Architecture
 
-The application leverages the **ASP.NET Core** framework to maintain a clean separation between the UI and the data layer. By using **Entity Framework Core**, the system ensures type-safe database queries and scalable data modeling, suitable for financial applications.
+The app is an **ASP.NET Core** Blazor Server application organized in layers:
 
+```
+Blazor pages (Components/Pages)    REST API (Api/, /api/v1)
+              \                       /
+        Service interfaces (Contracts/IServices.cs)
+                         |
+        EF Core implementations (Services/)
+                         |
+        Entity Framework Core -> SQL Server / Azure SQL
+```
 
+* **Contracts** (`BlazorApp/Contracts`): service interfaces, DTOs returned to callers, and validated request models.
+* **Services** (`BlazorApp/Services`): business rules (balance updates, budget goal totals, validation) and data access. Every query is scoped to the signed-in user's ID.
+* **UI and API**: the Blazor pages and the REST API both call the same interfaces, so they share the same rules and ownership checks.
+
+## REST API
+
+Version 1 of the API lives under `/api/v1` and uses the same login cookie as the website: sign in on the site, then call the API from the same browser. Every endpoint only returns or changes the signed-in user's data.
+
+| Method | Route | Description |
+|---|---|---|
+| GET / PUT | `/api/v1/users/me` | Read or update the signed-in user's profile |
+| GET / POST | `/api/v1/accounts` | List or open bank accounts |
+| GET | `/api/v1/accounts/{accountId}` | One bank account |
+| GET / POST | `/api/v1/accounts/{accountId}/transactions` | Paged transactions (`?page=1&pageSize=20`) or record spending |
+| GET | `/api/v1/accounts/{accountId}/transactions/{transactionId}` | One transaction |
+| POST | `/api/v1/accounts/{accountId}/transactions/sample` | Load six months of demo data into an empty account |
+| GET / POST | `/api/v1/accounts/{accountId}/budgets` | List or create budget goals |
+| GET / DELETE | `/api/v1/budgets/{goalId}` | One budget goal |
+
+* **Responses:** JSON. Creates return `201 Created` with a `Location` header; deletes and updates return `204 No Content`.
+* **Errors:** [RFC 9457 problem details](https://www.rfc-editor.org/rfc/rfc9457): `400` invalid input, `401` not signed in, `404` not found (also used for other users' data, so it isn't revealed), `409` conflict (e.g. email already in use), `415` non-JSON body.
+* **Documentation:** the OpenAPI spec is served at `/openapi/v1.json`, and an interactive reference for trying the endpoints is at `/scalar`.
+
+Example (in the browser console while signed in):
+
+```js
+await fetch('/api/v1/accounts/1/transactions', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ merchant: 'Coffee Shop', amount: 4.5 })
+}).then(r => r.json());
+```
 
 ## Setup Instructions
 

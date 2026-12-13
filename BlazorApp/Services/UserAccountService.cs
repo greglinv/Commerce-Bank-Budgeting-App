@@ -18,7 +18,7 @@ namespace BlazorApp.Services
             await using var context = await dbFactory.CreateDbContextAsync();
 
             if (await context.UserAccount.AnyAsync(u => u.Email == email))
-                return ServiceResult.Failure("An account with that email already exists.");
+                return ServiceResult.Failure("An account with that email already exists.", ServiceErrorKind.Conflict);
 
             var user = new UserAccount
             {
@@ -66,10 +66,10 @@ namespace BlazorApp.Services
             await using var context = await dbFactory.CreateDbContextAsync();
 
             var user = await context.UserAccount.FindAsync(userId);
-            if (user == null) return ServiceResult.Failure("Your account could not be found.");
+            if (user == null) return ServiceResult.Failure("Your account could not be found.", ServiceErrorKind.NotFound);
 
             if (await context.UserAccount.AnyAsync(u => u.Email == email && u.UserAccountId != userId))
-                return ServiceResult.Failure("Another account already uses that email.");
+                return ServiceResult.Failure("Another account already uses that email.", ServiceErrorKind.Conflict);
 
             // Only these fields can change here (no overposting of IDs, dates or the password hash).
             user.Email = email;
