@@ -17,6 +17,7 @@ builder.Services.AddScoped(_ => new HttpClient { BaseAddress = new Uri(builder.H
 // so the pages are written against IBankAccountService/ITransactionService either way.
 builder.Services.AddScoped<IBankAccountService, HttpBankAccountService>();
 builder.Services.AddScoped<ITransactionService, HttpTransactionService>();
+builder.Services.AddScoped<IBudgetInsightsService, HttpBudgetInsightsService>();
 
 builder.Services.AddBlazorBootstrap();
 

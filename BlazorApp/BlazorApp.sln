@@ -9,6 +9,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorApp.Client", "..\Blaz
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorApp.Shared", "..\BlazorApp.Shared\BlazorApp.Shared.csproj", "{39EABBBA-059B-4C79-8B98-D91F0D6F97D1}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorApp.Tests", "..\BlazorApp.Tests\BlazorApp.Tests.csproj", "{CC61EFEA-4846-4616-AEF4-01ABF38907BA}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -55,6 +57,18 @@ Global
 		{39EABBBA-059B-4C79-8B98-D91F0D6F97D1}.Release|x64.Build.0 = Release|Any CPU
 		{39EABBBA-059B-4C79-8B98-D91F0D6F97D1}.Release|x86.ActiveCfg = Release|Any CPU
 		{39EABBBA-059B-4C79-8B98-D91F0D6F97D1}.Release|x86.Build.0 = Release|Any CPU
+		{CC61EFEA-4846-4616-AEF4-01ABF38907BA}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{CC61EFEA-4846-4616-AEF4-01ABF38907BA}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{CC61EFEA-4846-4616-AEF4-01ABF38907BA}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{CC61EFEA-4846-4616-AEF4-01ABF38907BA}.Debug|x64.Build.0 = Debug|Any CPU
+		{CC61EFEA-4846-4616-AEF4-01ABF38907BA}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{CC61EFEA-4846-4616-AEF4-01ABF38907BA}.Debug|x86.Build.0 = Debug|Any CPU
+		{CC61EFEA-4846-4616-AEF4-01ABF38907BA}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{CC61EFEA-4846-4616-AEF4-01ABF38907BA}.Release|Any CPU.Build.0 = Release|Any CPU
+		{CC61EFEA-4846-4616-AEF4-01ABF38907BA}.Release|x64.ActiveCfg = Release|Any CPU
+		{CC61EFEA-4846-4616-AEF4-01ABF38907BA}.Release|x64.Build.0 = Release|Any CPU
+		{CC61EFEA-4846-4616-AEF4-01ABF38907BA}.Release|x86.ActiveCfg = Release|Any CPU
+		{CC61EFEA-4846-4616-AEF4-01ABF38907BA}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

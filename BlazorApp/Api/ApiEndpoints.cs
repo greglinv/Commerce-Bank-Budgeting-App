@@ -25,6 +25,7 @@ namespace BlazorApp.Api
             api.MapAccountEndpoints();
             api.MapTransactionEndpoints();
             api.MapBudgetGoalEndpoints();
+            api.MapInsightsEndpoints();
             return app;
         }
 

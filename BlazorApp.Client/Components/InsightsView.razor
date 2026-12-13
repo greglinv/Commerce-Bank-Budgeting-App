@@ -1,0 +1,182 @@
+@* Spending insights. Hosted by the server's /insights page (Components/Pages/Insights.razor) and run in the browser
+   (Blazor WebAssembly). Insights come from GET /api/v1/accounts/{id}/insights: the server asks the local AI model,
+   validates its answer against the account's data, and falls back to rule-based insights when AI is off or the
+   answer is rejected. Model output is shown as plain text only (never as HTML). *@
+@rendermode @(new InteractiveWebAssemblyRenderMode(prerender: false))
+@inject IBankAccountService BankAccountService
+@inject IBudgetInsightsService InsightsService
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@implements IDisposable
+
+<div class="insights-container">
+    <div class="insights-left">
+        <h3>Spending insights</h3>
+        <p class="insights-intro">Pick an account and get a short summary of your recent spending, with suggested monthly limits.</p>
+
+        @if (BankAccounts.Count > 0)
+        {
+            <select class="account-dropdown" aria-label="Account" value="@selectedAccountId" @onchange="OnAccountSelected" disabled="@isLoading">
+                @foreach (var account in BankAccounts)
+                {
+                    <option value="@account.BankAccountId">@account.AccountType - Balance: @account.AccountBalance</option>
+                }
+            </select>
+
+            <button class="btn btn-success generate-button" @onclick="GenerateAsync" disabled="@isLoading">
+                @(isLoading ? "Analyzing..." : "Generate insights")
+            </button>
+        }
+    </div>
+
+    <div class="insights-right">
+        @if (!accountsLoaded)
+        {
+            <p class="loading-message">Loading your accounts...</p>
+        }
+        else if (BankAccounts.Count == 0)
+        {
+            <p>Create a bank account on the <a href="/usersettings">Settings</a> page to see insights.</p>
+        }
+        else if (isLoading)
+        {
+            <p class="loading-message">Analyzing your spending... With the local AI model this can take up to a minute.</p>
+        }
+        else if (errorMessage is not null)
+        {
+            <div class="alert alert-warning">@errorMessage</div>
+        }
+        else if (insights is null)
+        {
+            <p>Select <strong>Generate insights</strong> to analyze this account.</p>
+        }
+        else
+        {
+            <div class="insights-card">
+                <div class="insights-source">
+                    @if (insights.Source == InsightSources.Ai)
+                    {
+                        <span class="badge bg-success">AI-generated, checked against your data</span>
+                    }
+                    else
+                    {
+                        <span class="badge bg-secondary">Calculated from your data</span>
+                    }
+                </div>
+
+                @if (insights.Notice is not null)
+                {
+                    <p class="insights-notice">@insights.Notice</p>
+                }
+
+                <p class="insights-summary">@insights.Summary</p>
+
+                @if (insights.Observations.Count > 0)
+                {
+                    <h5>What stands out</h5>
+                    <ul>
+                        @foreach (var observation in insights.Observations)
+                        {
+                            <li>@observation</li>
+                        }
+                    </ul>
+                }
+
+                @if (insights.Suggestions.Count > 0)
+                {
+                    <h5>Suggested monthly limits</h5>
+                    <table class="table table-sm suggestions-table">
+                        <thead>
+                            <tr><th>Merchant</th><th>Limit</th><th>Why</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var suggestion in insights.Suggestions)
+                            {
+                                <tr>
+                                    <td>@suggestion.Merchant</td>
+                                    <td>@suggestion.MonthlyLimit.ToString("C")</td>
+                                    <td>@suggestion.Reason</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+
+                <p class="insights-footer">
+                    Generated @insights.GeneratedAt.ToString("g")@(insights.Model is null ? "" : $" by {insights.Model}").
+                    These are suggestions, not financial advice.
+                </p>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private int? userId;
+    private List<BankAccountDto> BankAccounts { get; set; } = new();
+    private int? selectedAccountId;
+    private bool accountsLoaded;
+    private bool isLoading;
+    private BudgetInsightsDto? insights;
+    private string? errorMessage;
+
+    // Cancels an in-flight request when the user switches account or leaves the page;
+    // the server passes the cancellation on to the model call.
+    private CancellationTokenSource? requestCancellation;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        userId = authState.User.GetUserId();
+        if (userId != null)
+        {
+            BankAccounts = (await BankAccountService.GetAccountsAsync(userId.Value)).ToList();
+            selectedAccountId = BankAccounts.FirstOrDefault()?.BankAccountId;
+        }
+        accountsLoaded = true;
+    }
+
+    private void OnAccountSelected(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var accountId))
+        {
+            selectedAccountId = accountId;
+            insights = null;
+            errorMessage = null;
+        }
+    }
+
+    private async Task GenerateAsync()
+    {
+        if (userId == null || selectedAccountId == null || isLoading) return;
+
+        requestCancellation?.Cancel();
+        requestCancellation = new CancellationTokenSource();
+        isLoading = true;
+        errorMessage = null;
+        insights = null;
+        try
+        {
+            var result = await InsightsService.GetInsightsAsync(userId.Value, selectedAccountId.Value, requestCancellation.Token);
+            if (result.Succeeded) insights = result.Value;
+            else errorMessage = result.Error;
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was left or the request replaced; nothing to show.
+        }
+        catch (HttpRequestException)
+        {
+            errorMessage = "Couldn't reach the server. Check your connection and try again.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        requestCancellation?.Cancel();
+        requestCancellation?.Dispose();
+    }
+}

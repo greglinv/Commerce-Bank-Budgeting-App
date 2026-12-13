@@ -1,0 +1,114 @@
+/* Same two-column layout and colours as the Dashboard. */
+.insights-container {
+    display: flex;
+    justify-content: space-between;
+    min-height: 75vh;
+}
+
+.insights-left {
+    flex: 0 0 320px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 20px;
+    border-radius: 10px;
+    color: green;
+    position: relative;
+    z-index: 1;
+}
+
+    .insights-left::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background-image: url('/Assets/Backgrounds/CommerceBgVertical.jpg');
+        background-size: cover;
+        background-position: center;
+        opacity: 0.2;
+        z-index: -1;
+    }
+
+.insights-intro {
+    color: #333;
+}
+
+.account-dropdown {
+    width: 100%;
+    padding: 10px;
+    font-size: 16px;
+    border-radius: 5px;
+    border: 1px solid #ccc;
+    color: #333;
+    background-color: white;
+}
+
+    .account-dropdown:focus {
+        outline: none;
+        border-color: green;
+    }
+
+.generate-button {
+    align-self: flex-start;
+}
+
+.insights-right {
+    flex: 1;
+    margin-left: 20px;
+    padding: 20px;
+    color: #333;
+}
+
+.loading-message {
+    color: green;
+}
+
+.insights-card {
+    background-color: rgba(255, 255, 255, 0.92);
+    border: 1px solid #d7e8d7;
+    border-radius: 10px;
+    padding: 20px;
+    max-width: 900px;
+}
+
+    .insights-card h5 {
+        color: green;
+        margin-top: 16px;
+    }
+
+.insights-source {
+    margin-bottom: 8px;
+}
+
+.insights-notice {
+    font-style: italic;
+    color: #666;
+}
+
+.insights-summary {
+    font-size: 1.15rem;
+}
+
+.suggestions-table td:nth-child(2) {
+    white-space: nowrap;
+    font-weight: 600;
+}
+
+.insights-footer {
+    margin-top: 16px;
+    font-size: 0.85rem;
+    color: #777;
+}
+
+@media (max-width: 768px) {
+    .insights-container {
+        flex-direction: column;
+    }
+
+    .insights-left {
+        flex-basis: auto;
+    }
+
+    .insights-right {
+        margin-left: 0;
+    }
+}

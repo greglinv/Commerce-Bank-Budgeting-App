@@ -7,7 +7,7 @@ A responsive, full-stack financial management web application built with Microso
 * **Secure Authentication:** User lifecycle management including signup, login, and prototype password recovery via Twilio SendGrid.
 * **Dynamic Budgeting:** Robust tracking systems allowing users to create, manage, and monitor budgets across custom date ranges.
 * **Transaction Engine:** Real-time logging and account-linked financial transaction history.
-* **AI Financial Advisor:** Advanced integration with the Ollama AI chatbot to provide personalized, data-driven financial tips.
+* **AI Spending Insights:** a local LLM (Ollama) summarizes an account's recent spending and suggests monthly limits. Every answer is validated against the account's real data before it is shown, with a rule-based fallback.
 
 ## Technology Stack
 
@@ -15,7 +15,8 @@ A responsive, full-stack financial management web application built with Microso
 * **Backend:** ASP.NET Core
 * **ORM/Database:** Entity Framework Core with SQL Server (LocalDB locally, Azure SQL in production), plus T-SQL stored procedures
 * **External Services:** * Twilio SendGrid (Email Communication)
-    * Ollama (Local LLM for AI Advisory)
+    * Ollama (local LLM for spending insights), called through `IChatClient` (Microsoft.Extensions.AI)
+* **Tests:** xUnit (`BlazorApp.Tests`)
 
 ## System Architecture
 
@@ -26,6 +27,7 @@ The solution has three projects:
 | `BlazorApp` | Server (ASP.NET Core) | Server-rendered pages, the REST API, EF Core services and the database |
 | `BlazorApp.Client` | Browser (Blazor WebAssembly) | The dashboard and HTTP implementations of the service interfaces |
 | `BlazorApp.Shared` | Both | Service interfaces, DTOs and validated request models (`Contracts/`) |
+| `BlazorApp.Tests` | Test runner | xUnit tests (currently the AI insights validation and fallback logic) |
 
 ```
  Browser                                     Server
@@ -46,6 +48,13 @@ The solution has three projects:
 * **Stored procedures** (created in the `AddStoredProcedures` migration and called from `TransactionService`):
   * `usp_AddTransaction` checks that the account is the user's, lowers the balance, inserts the transaction and updates matching budget goals in one database transaction. The balance changes with a single `UPDATE ... SET AccountBalance = AccountBalance - @Amount`, so transactions saved at the same moment can't overwrite each other.
   * `usp_GetSpendingByMonth` totals an account's spending per calendar month for the dashboard chart, so the browser gets at most 12 rows instead of the whole history.
+* **AI spending insights** (`BlazorApp/Services/Insights`, page `/insights`):
+  * **Grounding:** `BudgetInsightsService` sends the model only aggregates (monthly totals, top merchants, goal progress), never raw transactions.
+  * **Prompt** (`InsightsPrompt`, versioned): system rules (use only the given numbers, only listed merchants, no investment advice, no links), the data inside a `<data>` block that the model is told to treat as data rather than instructions, one example, and a JSON schema passed as Ollama's structured-output format. Temperature 0.2 and a fixed seed.
+  * **Validation** (`InsightsValidator`), before anything is shown: valid JSON; required fields and length/count limits; suggestions only for real top merchants, with limits no higher than the merchant's average; every dollar amount and percentage must exist in the data (catches invented numbers); no links, HTML or investment advice.
+  * **Retry and fallback** (`InsightsGenerator`): a rejected answer is sent back to the model once with the list of problems. If it fails again, or the model is off, unreachable or slower than `Ollama:TimeoutSeconds`, `RuleBasedInsights` calculates the insights instead, and the page says so.
+  * **Limits:** 5 requests per user per minute (`429` after that); leaving the page cancels the model call.
+  * **Where it runs:** AI is on only when `Ollama:Enabled` is `true`, which `appsettings.Development.json` sets. Azure has no Ollama server, so production shows the rule-based insights.
 * **First visit:** the dashboard downloads the .NET WebAssembly runtime (about 3 MB compressed) once; the browser caches it after that.
 
 ## REST API
@@ -63,9 +72,10 @@ Version 1 of the API lives under `/api/v1` and uses the same login cookie as the
 | POST | `/api/v1/accounts/{accountId}/transactions/sample` | Load six months of demo data into an empty account |
 | GET / POST | `/api/v1/accounts/{accountId}/budgets` | List or create budget goals |
 | GET / DELETE | `/api/v1/budgets/{goalId}` | One budget goal |
+| GET | `/api/v1/accounts/{accountId}/insights` | Spending insights (AI-written and validated, or rule-based); rate limited |
 
 * **Responses:** JSON. Creates return `201 Created` with a `Location` header; deletes and updates return `204 No Content`.
-* **Errors:** [RFC 9457 problem details](https://www.rfc-editor.org/rfc/rfc9457): `400` invalid input, `401` not signed in, `404` not found (also used for other users' data, so it isn't revealed), `409` conflict (e.g. email already in use), `415` non-JSON body.
+* **Errors:** [RFC 9457 problem details](https://www.rfc-editor.org/rfc/rfc9457): `400` invalid input, `401` not signed in, `404` not found (also used for other users' data, so it isn't revealed), `409` conflict (e.g. email already in use), `415` non-JSON body, `429` too many insight requests.
 * **Documentation:** the OpenAPI spec is served at `/openapi/v1.json`, and an interactive reference for trying the endpoints is at `/scalar`.
 
 Example (in the browser console while signed in):
@@ -88,7 +98,9 @@ Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) an
    cd Commerce-Bank-Budgeting-App
    ```
 2. **Database Migration:** ensure LocalDB is installed, then from the `BlazorApp` folder run `dotnet tool restore` and `dotnet ef database update`. This creates the tables, constraints and stored procedures.
-3. **Run Application:** from the `BlazorApp` folder, run `dotnet run`. This builds `BlazorApp.Client` and `BlazorApp.Shared` too. Open the `BlazorApp/BlazorApp.sln` solution in Visual Studio to work on all three projects; publishing `BlazorApp` includes the WebAssembly client.
+3. **AI insights (optional):** install [Ollama](https://ollama.com) and pull a model (`ollama pull llama3.2`), then set `Ollama:Model` in `appsettings.Development.json` to that model's name. Without Ollama the Insights page still works, using rule-based insights.
+4. **Tests:** from the repository root, run `dotnet test BlazorApp.Tests`.
+5. **Run Application:** from the `BlazorApp` folder, run `dotnet run`. This builds `BlazorApp.Client` and `BlazorApp.Shared` too. Open the `BlazorApp/BlazorApp.sln` solution in Visual Studio to work on all three projects; publishing `BlazorApp` includes the WebAssembly client.
 
 ## Configuration
 
@@ -98,7 +110,8 @@ Secrets are never stored in source control. Locally, use .NET user secrets (from
 |---|---|---|
 | `ConnectionStrings:BlazorAppContext` | SQL Server / Azure SQL connection | LocalDB (`appsettings.json`) |
 | `Twilio:AccountSid`, `Twilio:AuthToken`, `Twilio:VerifyServiceSid` | Password-recovery email via Twilio Verify | none (recovery shows "not configured") |
-| `Ollama:Url`, `Ollama:Model` | Ollama server for AI features | `http://localhost:11434`, `llama3.2` |
+| `Ollama:Enabled` | Use the local LLM for spending insights (otherwise rule-based) | `false`; `true` in `appsettings.Development.json` |
+| `Ollama:Url`, `Ollama:Model`, `Ollama:TimeoutSeconds` | Ollama server, model and per-request time limit | `http://localhost:11434`, `llama3.2`, `120` |
 | `EnableDebugPages` | Serve the scaffolded CRUD pages (`/useraccounts`, `/transactions`, ...) outside Development | `false` |
 
 ```powershell
@@ -125,4 +138,4 @@ Uses an App Service **Free F1** plan and the **Azure SQL Database free offer**.
 
 **Azure for Students:** subscriptions can only deploy to a few regions. If creation fails with `RequestDisallowedByAzure`, pick another region (Policy → Assignments → *Allowed resource deployment regions* lists them) and put the database and web app in the same one.
 
-**Free-tier notes:** F1 has no Always On, so the first request after idle is slow; the free database also pauses and resumes (the app retries the connection automatically). F1 allows about 5 concurrent WebSocket connections, i.e. ~5 simultaneous users. There is no Ollama server in Azure, so AI features need `Ollama:Url` pointed at a reachable server.
+**Free-tier notes:** F1 has no Always On, so the first request after idle is slow; the free database also pauses and resumes (the app retries the connection automatically). F1 allows about 5 concurrent WebSocket connections, i.e. ~5 simultaneous users. There is no Ollama server in Azure, so `Ollama:Enabled` stays `false` there and the Insights page shows rule-based insights. To use AI in Azure, set `Ollama__Enabled` to `true` and `Ollama__Url` to a reachable Ollama server.

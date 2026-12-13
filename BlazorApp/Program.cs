@@ -1,5 +1,11 @@
-﻿using BlazorApp.Api;
+﻿using System.Threading.RateLimiting;
+using BlazorApp.Api;
 using BlazorApp.Components;
+using BlazorApp.Contracts;
+using BlazorApp.Services.Insights;
+using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Options;
+using OllamaSharp;
 using Scalar.AspNetCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -36,6 +42,42 @@ builder.Services.AddScoped<BlazorApp.Contracts.IUserAccountService, BlazorApp.Se
 builder.Services.AddScoped<BlazorApp.Contracts.IBankAccountService, BlazorApp.Services.BankAccountService>();
 builder.Services.AddScoped<BlazorApp.Contracts.ITransactionService, BlazorApp.Services.TransactionService>();
 builder.Services.AddScoped<BlazorApp.Contracts.IBudgetGoalService, BlazorApp.Services.BudgetGoalService>();
+
+// AI spending insights (Services/Insights). The model is reached through IChatClient (Microsoft.Extensions.AI),
+// implemented here by OllamaSharp, so another provider could be swapped in without changing the insights code.
+// "Ollama:Enabled" is only true in appsettings.Development.json; Azure has no Ollama server, so there the
+// feature returns rule-based insights instead.
+builder.Services.Configure<OllamaOptions>(builder.Configuration.GetSection(OllamaOptions.Section));
+builder.Services.AddSingleton<IChatClient>(services =>
+{
+    var ollama = services.GetRequiredService<IOptions<OllamaOptions>>().Value;
+    // No HttpClient timeout: InsightsGenerator applies its own (Ollama:TimeoutSeconds) and cancels the call.
+    var http = new HttpClient { BaseAddress = new Uri(ollama.Url), Timeout = Timeout.InfiniteTimeSpan };
+    return new OllamaApiClient(http, ollama.Model);
+});
+builder.Services.AddScoped<InsightsGenerator>();
+builder.Services.AddScoped<BlazorApp.Contracts.IBudgetInsightsService, BlazorApp.Services.BudgetInsightsService>();
+
+// Model calls are expensive, so each signed-in user may request insights at most 5 times a minute.
+builder.Services.AddRateLimiter(options =>
+{
+    options.AddPolicy(InsightsEndpoints.RateLimitPolicy, context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.User.GetUserId()?.ToString() ?? context.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(1) }));
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = (context, cancellationToken) =>
+        context.HttpContext.RequestServices.GetRequiredService<IProblemDetailsService>().WriteAsync(new ProblemDetailsContext
+        {
+            HttpContext = context.HttpContext,
+            ProblemDetails =
+            {
+                Status = StatusCodes.Status429TooManyRequests,
+                Title = "Too many requests",
+                Detail = "You've asked for insights several times in the last minute. Try again shortly."
+            }
+        });
+});
 
 
 
@@ -138,6 +180,8 @@ app.MapStaticAssets();
 // https://www.youtube.com/watch?v=GKvEuA80FAE
 app.UseAuthentication();
 app.UseAuthorization();
+// After authentication, so rate limits are counted per signed-in user.
+app.UseRateLimiter();
 // For some reason this has to be after authentication. If antiforgery issues are giving you trouble, this is the place to temporarily (or permanently) comment out
 app.UseAntiforgery();
 
